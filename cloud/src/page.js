@@ -14,8 +14,8 @@ function badge(status) {
 
 export function bannerFor(day, xm, isFriday) {
   if (!day) return { cls: 'failed', text: 'Not filed - no report from your PC' };
-  if (day.hcm === 'failed' || (isFriday && xm !== 'done')) return { cls: 'failed', text: 'Not filed' };
-  if (day.hcm === 'pending') return { cls: 'pending', text: 'Needs your answer' };
+  if (day.hcm === 'failed' || day.tempo === 'failed' || (isFriday && xm !== 'done')) return { cls: 'failed', text: 'Not filed' };
+  if (day.hcm === 'pending' || day.tempo === 'pending') return { cls: 'pending', text: 'Needs your answer' };
   return { cls: 'done', text: 'All filed' };
 }
 

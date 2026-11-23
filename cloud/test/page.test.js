@@ -11,14 +11,16 @@ const day = (date, hcm, tempo = 'done') =>
 describe('bannerFor', () => {
   it('no report', () => expect(bannerFor(undefined, undefined, false).cls).toBe('failed'));
   it('failed', () => expect(bannerFor({ hcm: 'failed' }, undefined, false).cls).toBe('failed'));
-  it('Friday with XM not done', () => expect(bannerFor({ hcm: 'done' }, 'failed', true).cls).toBe('failed'));
-  it('pending', () => expect(bannerFor({ hcm: 'pending' }, undefined, false)).toEqual({ cls: 'pending', text: 'Needs your answer' }));
-  it('all filed', () => expect(bannerFor({ hcm: 'done' }, 'done', true)).toEqual({ cls: 'done', text: 'All filed' }));
+  it('Friday with XM not done', () => expect(bannerFor({ hcm: 'done', tempo: 'done' }, 'failed', true).cls).toBe('failed'));
+  it('pending', () => expect(bannerFor({ hcm: 'pending', tempo: 'done' }, undefined, false)).toEqual({ cls: 'pending', text: 'Needs your answer' }));
+  it('all filed', () => expect(bannerFor({ hcm: 'done', tempo: 'done' }, 'done', true)).toEqual({ cls: 'done', text: 'All filed' }));
+  it('tempo failed is red', () => expect(bannerFor({ hcm: 'done', tempo: 'failed' }, 'done', false).cls).toBe('failed'));
+  it('tempo pending is amber', () => expect(bannerFor({ hcm: 'done', tempo: 'pending' }, 'done', false)).toEqual({ cls: 'pending', text: 'Needs your answer' }));
 });
 
 describe('renderPage', () => {
   it('shows banner, 14 workday rows, XM only on Fridays, no-report rows, last report', async () => {
-    await day('2026-11-27', 'done', 'failed');
+    await day('2026-11-27', 'done', 'done');
     await env.DB.prepare('INSERT INTO weeks VALUES (?1, ?2, ?3)').bind('2026-11-22', 'done', 'x').run();
     await env.DB.prepare("INSERT INTO meta VALUES ('last_report_at', '2026-11-27T11:00:00.000Z')").run();
     const html = await renderPage(env.DB, FRI_1700);
