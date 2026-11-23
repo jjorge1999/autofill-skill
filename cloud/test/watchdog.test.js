@@ -87,4 +87,12 @@ describe('watchdog', () => {
     expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM weeks').first()).toEqual({ n: 0 });
     expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM alerts').first()).toEqual({ n: 0 });
   });
+  it('cleanup still runs when the date is already alerted', async () => {
+    await day('2026-08-01', 'done');
+    await env.DB.prepare('INSERT INTO alerts VALUES (?1, ?2, ?3)').bind('2026-11-25', 'x', 'y').run();
+    const f = fakeFetch();
+    expect((await run(WED_1930, f)).sent).toBe(false);
+    expect(f.calls).toHaveLength(0);
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM days').first()).toEqual({ n: 0 });
+  });
 });

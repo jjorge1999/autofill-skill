@@ -12,10 +12,16 @@ describe('bannerFor', () => {
   it('no report', () => expect(bannerFor(undefined, undefined, false).cls).toBe('failed'));
   it('failed', () => expect(bannerFor({ hcm: 'failed' }, undefined, false).cls).toBe('failed'));
   it('Friday with XM not done', () => expect(bannerFor({ hcm: 'done', tempo: 'done' }, 'failed', true).cls).toBe('failed'));
-  it('pending', () => expect(bannerFor({ hcm: 'pending', tempo: 'done' }, undefined, false)).toEqual({ cls: 'pending', text: 'Needs your answer' }));
+  it('pending', () => expect(bannerFor({ hcm: 'pending', tempo: 'done' }, undefined, false)).toEqual({ cls: 'pending', text: 'Needs your answer: HCM' }));
   it('all filed', () => expect(bannerFor({ hcm: 'done', tempo: 'done' }, 'done', true)).toEqual({ cls: 'done', text: 'All filed' }));
   it('tempo failed is red', () => expect(bannerFor({ hcm: 'done', tempo: 'failed' }, 'done', false).cls).toBe('failed'));
-  it('tempo pending is amber', () => expect(bannerFor({ hcm: 'done', tempo: 'pending' }, 'done', false)).toEqual({ cls: 'pending', text: 'Needs your answer' }));
+  it('tempo pending is amber', () => expect(bannerFor({ hcm: 'done', tempo: 'pending' }, 'done', false)).toEqual({ cls: 'pending', text: 'Needs your answer: Tempo' }));
+  it('names every failing system in HCM, Tempo, XM order', () => {
+    expect(bannerFor({ hcm: 'failed', tempo: 'done' }, 'failed', true)).toEqual({ cls: 'failed', text: 'Not filed: HCM, XM' });
+    expect(bannerFor({ hcm: 'done', tempo: 'failed' }, 'done', false)).toEqual({ cls: 'failed', text: 'Not filed: Tempo' });
+    expect(bannerFor({ hcm: 'failed', tempo: 'failed' }, 'done', false).text).toBe('Not filed: HCM, Tempo');
+  });
+  it('no report text kept', () => expect(bannerFor(undefined, undefined, false).text).toBe('Not filed - no report from your PC'));
 });
 
 describe('renderPage', () => {

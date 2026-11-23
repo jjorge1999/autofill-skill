@@ -1,9 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { generateKeyPair, SignJWT } from 'jose';
 import { env } from 'cloudflare:test';
 import { verifyAccess } from '../src/access.js';
 import { testKeys, req } from './helpers.js';
 
 describe('verifyAccess', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   it('accepts a valid token for our team and AUD', async () => {
     const { getKey, sign } = await testKeys();
     expect(await verifyAccess(req('/', { token: await sign() }), env, getKey)).toBe(true);
@@ -28,5 +30,23 @@ describe('verifyAccess', () => {
   it('fails closed when Access is not configured', async () => {
     const { getKey, sign } = await testKeys();
     expect(await verifyAccess(req('/', { token: await sign() }), { ...env, ACCESS_AUD: '' }, getKey)).toBe(false);
+  });
+  it('rejects a token signed by a different key pair (same kid)', async () => {
+    const { getKey } = await testKeys();
+    const other = await generateKeyPair('RS256');
+    const forged = await new SignJWT({ email: 'me@example.com' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'test-kid' })
+      .setIssuer('https://team.example.com')
+      .setAudience('test-aud')
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(other.privateKey);
+    warn.mockClear();
+    expect(await verifyAccess(req('/', { token: forged }), env, getKey)).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^access denied:/));
+  });
+  it('fails closed when the team domain is empty', async () => {
+    const { getKey, sign } = await testKeys();
+    expect(await verifyAccess(req('/', { token: await sign() }), { ...env, ACCESS_TEAM_DOMAIN: '' }, getKey)).toBe(false);
   });
 });

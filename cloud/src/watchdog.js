@@ -30,7 +30,7 @@ export async function sendNtfy(fetchFn, topic, date, reasons, pageUrl) {
     if (!res.ok) { console.error(`watchdog: ntfy returned ${res.status}`); return false; }
     return true;
   } catch (e) {
-    console.error(`watchdog: ntfy request failed: ${e.message}`);
+    console.error(`watchdog: ntfy request failed: ${e.name}`);
     return false;
   }
 }
@@ -48,7 +48,19 @@ export async function cleanup(db, today) {
 export async function runWatchdog(env, { cron, nowMs = Date.now(), fetchFn = fetch } = {}) {
   const today = manilaDate(nowMs);
   const date = cron === SAT_CRON ? addDays(today, -1) : today;
-  await cleanup(env.DB, today);
+  try {
+    return await alertFor(env, date, nowMs, fetchFn);
+  } finally {
+    // Housekeeping runs on every invocation but must never prevent or undo an alert.
+    try {
+      await cleanup(env.DB, today);
+    } catch (e) {
+      console.error('watchdog: cleanup failed: ' + (e.code || e.name));
+    }
+  }
+}
+
+async function alertFor(env, date, nowMs, fetchFn) {
   if (!isWorkday(date)) return { date, sent: false, reasons: [] };
   if (await env.DB.prepare('SELECT 1 FROM alerts WHERE date = ?1').bind(date).first()) {
     return { date, sent: false, reasons: [] };

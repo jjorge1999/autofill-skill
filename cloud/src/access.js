@@ -16,14 +16,25 @@ export function remoteKeySet(teamDomain) {
  */
 export async function verifyAccess(request, env, getKey) {
   const token = request.headers.get('Cf-Access-Jwt-Assertion');
-  if (!token || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) return false;
+  if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) {
+    console.warn('access denied: Access not configured (ACCESS_TEAM_DOMAIN/ACCESS_AUD empty)');
+    return false;
+  }
+  if (!token) {
+    console.warn('access denied: no Cf-Access-Jwt-Assertion header');
+    return false;
+  }
   try {
     await jwtVerify(token, getKey || remoteKeySet(env.ACCESS_TEAM_DOMAIN), {
       issuer: `https://${env.ACCESS_TEAM_DOMAIN}`,
       audience: env.ACCESS_AUD,
+      algorithms: ['RS256'],
+      requiredClaims: ['exp'],
     });
     return true;
-  } catch {
+  } catch (e) {
+    // Log only the error class: never the token or the message.
+    console.warn(`access denied: ${e.code || e.name}`);
     return false;
   }
 }
