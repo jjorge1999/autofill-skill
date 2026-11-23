@@ -1,0 +1,20 @@
+{
+  "name": "inforautofill-status",
+  "main": "src/index.js",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  // no second, unprotected *.workers.dev preview hostname
+  "preview_urls": false,
+  "triggers": { "crons": ["30 11 * * MON-FRI", "0 1 * * SAT"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "inforautofill-status",
+      // replaced in Task 8 with the id printed by `wrangler d1 create`
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // filled in Task 8 after Cloudflare Access is enabled; empty = every request is refused (fail closed)
+  "vars": { "ACCESS_TEAM_DOMAIN": "", "ACCESS_AUD": "", "PAGE_URL": "" }
+}
