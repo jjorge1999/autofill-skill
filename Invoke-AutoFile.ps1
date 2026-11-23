@@ -33,6 +33,7 @@ if (-not $ConfigPath) { $ConfigPath = Join-Path $here 'config.json' }
 . (Join-Path $here 'Presence.Common.ps1')
 . (Join-Path $here 'AutoFile.Common.ps1')
 . (Join-Path $here 'AutoFile.UI.ps1')
+. (Join-Path $here 'AutoFile.Cloud.ps1')
 if ($Today.Date -gt (Get-Date).Date) {
     throw "-Today $(ConvertTo-IsoDate $Today) is later than the real date $(ConvertTo-IsoDate (Get-Date).Date); future days are never filed."
 }
@@ -85,6 +86,7 @@ if (-not $WhatIf) {
 $filed = @()
 $failed = @()
 $attention = @()
+$state = $null; $lastDay = $null; $pending = @()   # read by the cloud report in finally
 try {
     Write-RunLog "=== run for $(ConvertTo-IsoDate $Today)$(if ($WhatIf) { ' (WhatIf)' })"
     if (-not $WhatIf) {
@@ -258,6 +260,13 @@ try {
     $failed += "orchestrator: $($_.Exception.Message)"
     Write-RunLog "ERROR $($_.Exception.Message)"
 } finally {
+    if (-not $WhatIf -and $state -and $lastDay) {
+        # every run (incl. a no-op retry) resends the full status, so a failed 16:30 report is fixed by 17:30/19:00
+        try {
+            $payload = Get-CloudStatusPayload -State $state -LastDay $lastDay -Pending @($pending) -Workdays @($config.workdays)
+            [void](Send-CloudStatus -Config $config -Payload $payload -Log { param($m) Write-RunLog $m })
+        } catch { Write-RunLog "cloud report failed: $($_.Exception.Message)" }
+    }
     if (-not $WhatIf) {
         if ($failed.Count -or $attention.Count) {
             # log path first: the notification text is cut at 250 characters

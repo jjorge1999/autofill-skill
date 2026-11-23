@@ -82,3 +82,10 @@ An optional window shows the state of things and drives filing. Run `.\Install-U
 - Click a day to mark it WFH, Office or Leave. This writes `hcm\overrides.json`. An office reading still wins over a WFH mark, and a leave mark must still be filed in HCM yourself.
 - The On/Off switch enables or disables both scheduled tasks (`InforAutofill-File` and `InforAutofill-PresenceCheck`), so Off stops scheduled filing.
 - Settings: filing time (`file_time`) and the log folder.
+
+## Cloud status page and alerts (optional)
+
+`cloud/` is a Cloudflare Worker (free plan) that shows the last 14 workdays' filing status and pushes an
+ntfy alert at 19:30 Manila when a workday (or Friday's XM week) is not filed. The PC sends only
+done/pending/failed - never WFH/office/leave or Infor data. Setup: `docs/superpowers/plans/2026-11-23-cloud-status-watchdog.md`, Task 8.
+Turn it off by setting `"cloud": {"url": ""}` in `config.json`.

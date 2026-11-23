@@ -19,6 +19,9 @@
                         "19:00"
                     ],
     "login_check_time":  "10:05",
+    "cloud":  {
+                  "url":  ""
+              },
     "workdays":  [
                      "Mon",
                      "Tue",
