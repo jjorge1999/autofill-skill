@@ -127,6 +127,18 @@ cd C:\InforAutofill\tempo
 
 The daily scheduled run then logs Tempo after HCM. Until it is set up, each run reports "Tempo not set up".
 
+## 7c. Cloud status page and phone alerts (optional)
+
+A small Cloudflare Worker in `cloud/` shows your last 14 workdays on a private page and pushes an ntfy alert to your phone at 19:30 Manila when HCM or the Friday XM week is not filed. The PC sends only done / pending / failed, never WFH/office/leave or Infor data. One-time setup, all on free plans:
+
+1. Deploy `cloud/` with Wrangler (`cd cloud`, `npm install`, create the D1 database, apply the migrations, `npx wrangler deploy`).
+2. In Cloudflare Zero Trust, put a Cloudflare Access application in front of the Worker (you as the allowed user) and create a service token for the PC. Put the team domain, application AUD and the page URL in `cloud/wrangler.jsonc`, set the `REPORT_KEY` and `NTFY_TOPIC` secrets with `npx wrangler secret put`, and redeploy.
+3. Run `.\Set-CloudSecrets.ps1` once. Enter the same report key and the service token; they are stored encrypted for your Windows user.
+4. Set `"cloud": {"url": "https://<your-worker-url>"}` in `config.json`.
+5. Install the ntfy app on your phone and subscribe to your topic.
+
+The 16:30 page cutoff and the 19:30 alert are fixed in `cloud/` and do not follow a changed `file_time`. A holiday or leave day with the PC off can send one "no report from your PC" push; ignore it. To turn it off, set `"cloud": {"url": ""}`. See the README, section "Cloud status page and alerts".
+
 ## 8. Typical weekly routine
 
 1. Detection and filing run themselves via the scheduled tasks (presence checks all day, filing at 16:30 and after logon).

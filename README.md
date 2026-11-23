@@ -85,7 +85,12 @@ An optional window shows the state of things and drives filing. Run `.\Install-U
 
 ## Cloud status page and alerts (optional)
 
-`cloud/` is a Cloudflare Worker (free plan) that shows the last 14 workdays' filing status and pushes an
-ntfy alert at 19:30 Manila when a workday (or Friday's XM week) is not filed. The PC sends only
-done/pending/failed - never WFH/office/leave or Infor data. Setup: `docs/superpowers/plans/2026-11-23-cloud-status-watchdog.md`, Task 8.
-Turn it off by setting `"cloud": {"url": ""}` in `config.json`.
+`cloud/` is a Cloudflare Worker (free plan) that gives you a private status page and phone alerts.
+
+- **Page:** a banner for the latest reportable day (green all filed, amber needs your answer, red not filed, naming HCM, Tempo or XM) and a table of the last 14 workdays with HCM, XM (Fridays) and Tempo status. The page is behind Cloudflare Access.
+- **Privacy:** the PC sends only done / pending / failed per system after every run - never WFH/office/leave or any Infor data.
+- **Alerts:** at 19:30 Manila on workdays (plus a Saturday catch-up for Friday) the Worker sends one ntfy push to your phone if HCM or the Friday XM week is not filed. Tempo shows on the page but never alerts.
+- **Fixed times:** the 16:30 page cutoff and the 19:30 alert are set in `cloud/` and do not follow a changed `file_time`.
+- **PC off:** on a holiday or leave day with the PC off there is no report, so you can get one "no report from your PC" push; ignore it.
+- **Setup:** one time, see `GETTING-STARTED.md` section 7c.
+- **Turn off:** set `"cloud": {"url": ""}` in `config.json`.
