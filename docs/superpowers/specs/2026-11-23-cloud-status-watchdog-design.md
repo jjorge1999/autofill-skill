@@ -70,7 +70,7 @@ CREATE TABLE meta   (key TEXT PRIMARY KEY, value TEXT NOT NULL);   -- last_repor
 
 `Send-CloudStatus` runs at the end of every `Invoke-AutoFile.ps1` run (16:30, retries, logon run),
 after the state is saved. The payload is derived from `autofile-state.json` plus that run's unanswered
-days, for workdays (config `workdays`) in the last 14 days up to the run's last counted day (today only
+days, for workdays (config `workdays`) in the last 21 days (enough for the 14 workdays the page shows) up to the run's last counted day (today only
 from `file_time` on, as for filing):
 
 - HCM per day: `done` if `date <= hcmCoveredThrough`; else `pending` if the day was asked about and

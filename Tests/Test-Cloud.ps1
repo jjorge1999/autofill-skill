@@ -18,8 +18,8 @@ function DayOf($p, $date) { @($p.days | Where-Object { $_.date -eq $date })[0] }
 
 # Friday 2026-11-27, everything covered, this week done
 $p = Get-CloudStatusPayload -State (St '2026-11-27' '2026-11-20' @('2026-11-08', '2026-11-15', '2026-11-22')) -LastDay (D '2026-11-27')
-Assert-Equal 10 @($p.days).Count '14 days back = 10 workdays'
-Assert-Equal '2026-11-16' @($p.days)[0].date 'oldest workday first'
+Assert-Equal 15 @($p.days).Count '21 days back = 15 workdays (page shows 14)'
+Assert-Equal '2026-11-09' @($p.days)[0].date 'oldest workday first'
 Assert-Equal 'done' (DayOf $p '2026-11-27').hcm 'covered day is done'
 Assert-Equal 'failed' (DayOf $p '2026-11-27').tempo 'tempo past its watermark is failed'
 Assert-Equal 'done' (DayOf $p '2026-11-20').tempo 'tempo within watermark is done'

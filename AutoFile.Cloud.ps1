@@ -8,7 +8,7 @@ function Get-CloudStatusPayload {
         [Parameter(Mandatory = $true)][datetime]$LastDay,
         [string[]]$Pending = @(),
         [string[]]$Workdays = @('Mon', 'Tue', 'Wed', 'Thu', 'Fri'),
-        [int]$DaysBack = 14
+        [int]$DaysBack = 21   # covers the 14 workdays the status page shows
     )
     $hcmCovered = ConvertFrom-IsoDate $State.hcmCoveredThrough
     $tempoCovered = ConvertFrom-IsoDate $State.tempoCoveredThrough
