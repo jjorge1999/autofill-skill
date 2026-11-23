@@ -1,0 +1,90 @@
+import { describe, it, expect } from 'vitest';
+import { env } from 'cloudflare:test';
+import { runWatchdog, cleanup, SAT_CRON } from '../src/watchdog.js';
+
+const WEEKDAY_CRON = '30 11 * * MON-FRI';
+const FRI_1930 = Date.parse('2026-11-27T11:30:00Z'); // Fri 27 Nov 19:30 Manila
+const WED_1930 = Date.parse('2026-11-25T11:30:00Z');
+const SAT_0900 = Date.parse('2026-11-28T01:00:00Z');
+
+function fakeFetch(status = 200) {
+  const calls = [];
+  const fn = async (url, init) => { calls.push({ url, init }); return new Response(null, { status }); };
+  return { fn, calls };
+}
+const day = (date, hcm, tempo = 'done') =>
+  env.DB.prepare('INSERT INTO days VALUES (?1, ?2, ?3, ?4)').bind(date, hcm, tempo, 'x').run();
+const week = (ws, xm) => env.DB.prepare('INSERT INTO weeks VALUES (?1, ?2, ?3)').bind(ws, xm, 'x').run();
+const run = (nowMs, f, cron = WEEKDAY_CRON) => runWatchdog(env, { cron, nowMs, fetchFn: f.fn });
+
+describe('watchdog', () => {
+  it('no report today -> one push, alert recorded', async () => {
+    const f = fakeFetch();
+    const r = await run(WED_1930, f);
+    expect(r.reasons).toEqual(['no report from your PC today']);
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0].url).toBe('https://ntfy.sh/test-topic');
+    expect(f.calls[0].init.headers.Priority).toBe('high');
+    expect(f.calls[0].init.headers.Click).toBe('https://status.example.com/');
+    expect(await env.DB.prepare('SELECT date FROM alerts').first()).toEqual({ date: '2026-11-25' });
+  });
+  it('all done -> no push', async () => {
+    await day('2026-11-27', 'done');
+    await week('2026-11-22', 'done');
+    const f = fakeFetch();
+    expect((await run(FRI_1930, f)).sent).toBe(false);
+    expect(f.calls).toHaveLength(0);
+  });
+  it('HCM pending and failed have their own reasons', async () => {
+    await day('2026-11-24', 'pending');
+    await day('2026-11-25', 'failed');
+    expect((await run(Date.parse('2026-11-24T11:30:00Z'), fakeFetch())).reasons)
+      .toEqual(['HCM: today needs your WFH/office answer']);
+    expect((await run(WED_1930, fakeFetch())).reasons)
+      .toEqual(["HCM: today's filing failed - check autofile.log"]);
+  });
+  it('Friday: XM not done is a reason; Wednesday never checks XM', async () => {
+    await day('2026-11-27', 'done');
+    await week('2026-11-22', 'failed');
+    expect((await run(FRI_1930, fakeFetch())).reasons).toEqual(["XM: this week's timesheet not submitted"]);
+    await day('2026-11-25', 'done');
+    expect((await run(WED_1930, fakeFetch())).reasons).toEqual([]);
+  });
+  it('Tempo failed alone never alerts', async () => {
+    await day('2026-11-25', 'done', 'failed');
+    const f = fakeFetch();
+    await run(WED_1930, f);
+    expect(f.calls).toHaveLength(0);
+  });
+  it('at most one push per day', async () => {
+    const f = fakeFetch();
+    await run(WED_1930, f);
+    await run(WED_1930, f);
+    expect(f.calls).toHaveLength(1);
+  });
+  it('ntfy failure is not recorded, so the next run retries', async () => {
+    const bad = fakeFetch(500);
+    expect((await run(WED_1930, bad)).sent).toBe(false);
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM alerts').first()).toEqual({ n: 0 });
+    const good = fakeFetch();
+    expect((await run(WED_1930, good)).sent).toBe(true);
+  });
+  it('Saturday catch-up re-evaluates Friday', async () => {
+    const f = fakeFetch();
+    const r = await run(SAT_0900, f, SAT_CRON);
+    expect(r.date).toBe('2026-11-27');
+    expect(r.reasons).toContain("XM: this week's timesheet not submitted");
+    expect(f.calls).toHaveLength(1);
+  });
+  it('cleanup deletes rows older than 90 days', async () => {
+    await day('2026-08-01', 'done');
+    await day('2026-11-20', 'done');
+    await week('2026-08-02', 'done');
+    await env.DB.prepare('INSERT INTO alerts VALUES (?1, ?2, ?3)').bind('2026-08-03', 'x', 'y').run();
+    await cleanup(env.DB, '2026-11-27');
+    const { results } = await env.DB.prepare('SELECT date FROM days').all();
+    expect(results).toEqual([{ date: '2026-11-20' }]);
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM weeks').first()).toEqual({ n: 0 });
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM alerts').first()).toEqual({ n: 0 });
+  });
+});

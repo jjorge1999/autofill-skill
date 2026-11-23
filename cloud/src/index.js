@@ -1,5 +1,6 @@
 import { verifyAccess } from './access.js';
 import { handleReport } from './report.js';
+import { runWatchdog } from './watchdog.js';
 
 /** deps are for tests: getKey (Access JWKS), fetchFn (ntfy), now (clock). */
 export function createHandler(deps = {}) {
@@ -14,7 +15,13 @@ export function createHandler(deps = {}) {
       }
       return new Response('Not Found', { status: 404 });
     },
-    async scheduled() {},
+    async scheduled(controller, env, ctx) {
+      ctx.waitUntil(runWatchdog(env, {
+        cron: controller.cron,
+        nowMs: controller.scheduledTime,
+        fetchFn: deps.fetchFn || fetch,
+      }));
+    },
   };
 }
 
