@@ -33,7 +33,7 @@ function parseArgs(argv) {
   const takes = { '--week': 'week', '--summary': 'summary', '--mode': 'mode', '--config': 'config',
     '--overrides': 'overrides', '--holidays': 'holidays', '--url': 'url', '--profile': 'profile', '--leave': 'leave' };
   const flags = { '--dry-run': 'dryRun', '--headless': 'headless', '--assume-unknown-workday': 'assumeUnknownWorkday',
-    '--force-edit': 'forceEdit', '--no-import': 'noImport', '--non-interactive': 'nonInteractive', '--check-login': 'checkLogin',
+    '--force-edit': 'forceEdit', '--no-import': 'noImport', '--non-interactive': 'nonInteractive', '--check-login': 'checkLogin', '--list-weeks': 'listWeeks',
     '--help': 'help', '-h': 'help' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -331,7 +331,7 @@ async function run(argv, hooks = {}) {
     const opts = parseArgs(argv);
     log.options = opts;
     if (opts.help) {
-      console.log('Usage: node file-xm.js --summary <file> [--week yyyy-MM-dd] [--mode draft|submit] [--dry-run] [--headless] [--assume-unknown-workday] [--force-edit] [--non-interactive] [--leave <file>]\n       node file-xm.js --check-login --headless   (sign-in check only: opens XM, touches no timesheet)');
+      console.log('Usage: node file-xm.js --summary <file> [--week yyyy-MM-dd] [--mode draft|submit] [--dry-run] [--headless] [--assume-unknown-workday] [--force-edit] [--non-interactive] [--leave <file>]\n       node file-xm.js --check-login --headless   (sign-in check only: opens XM, touches no timesheet)\n       node file-xm.js --list-weeks --headless   (read-only: prints the existing timesheet weeks as a WEEKS {json} line)');
       log.result = 'help';
       return { exitCode: EXIT.OK, log };
     }
@@ -349,7 +349,7 @@ async function run(argv, hooks = {}) {
 
     // --check-login: only confirm the saved Infor session still works (the morning check), so an
     // expired sign-in is found hours before the filing run. No week is classified and nothing is opened or saved.
-    if (opts.checkLogin) opts.assumeUnknownWorkday = true;
+    if (opts.checkLogin || opts.listWeeks) opts.assumeUnknownWorkday = true;
     // 1. classify the week
     const week = weekOf(opts.week, cfg);
     log.week = { start: iso(week.start), end: iso(week.end) };
@@ -487,6 +487,18 @@ async function run(argv, hooks = {}) {
       if (!frame) throw new XmError('NAV', "Still no 'Document Header' screen visible.");
     }
     step('Document Header screen found');
+
+    // --list-weeks: read-only. The Timesheet dropdown lists every timesheet that exists in XM; nothing is typed or saved.
+    if (opts.listWeeks) {
+      const sel = await mustResolve(frame, S.timesheetSelect, 'Timesheet select', { state: 'attached' });
+      const labels = await sel.evaluate(s => Array.from(s.options).map(o => (o.textContent || '').trim()).filter(Boolean));
+      const weeks = labels.map(l => ({ label: l, p: parsePeriod(l) })).filter(o => o.p)
+        .map(o => ({ start: iso(o.p.start), end: iso(o.p.end), label: o.label }));
+      log.weeks = weeks;
+      console.log('WEEKS ' + JSON.stringify(weeks));
+      log.result = 'weeks-listed';
+      return { exitCode: EXIT.OK, log };
+    }
 
     // 5. header
     const headerDate = formatDate(week.start, cfg.dateFormat);

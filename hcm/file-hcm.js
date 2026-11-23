@@ -60,6 +60,8 @@ function usage() {
   --allow-future       allow filing dates after today
   --leave-out <path>   also write HCM leave/holiday entries for --from..--to as {"yyyy-mm-dd":"vacation"|"sick"|"leave"|"holiday"}
                        (entries that are neither Telecommuting nor leave are printed as "UNRECOGNISED <date>: <text>")
+  --entries-out <path> read-only: write every HCM calendar entry for --from..--to as {"yyyy-mm-dd": ["<entry text>", ...]}
+                       (Telecommuting with its status, leave, holidays); use with an empty --overrides so nothing is filed
   --headless          run the browser hidden (login must already be cached)
   --config <path>      config file merged over hcm.config.json`);
 }
@@ -75,6 +77,7 @@ function parseArgs(argv) {
       case '--from': a.from = val(); break;
       case '--to': a.to = val(); break;
       case '--leave-out': a.leaveOut = val(); break;
+      case '--entries-out': a.entriesOut = val(); break;
       case '--mode': a.mode = val().toLowerCase(); break;
       case '--dry-run': a.dryRun = true; break;
       case '--headless': a.headless = true; break;
@@ -90,6 +93,7 @@ function parseArgs(argv) {
     if (a[k] && !/^\d{4}-\d{2}-\d{2}$/.test(a[k])) throw new Error(`--${k} must be yyyy-mm-dd`);
   }
   if (a.leaveOut && (!a.from || !a.to)) throw new Error('--leave-out needs --from and --to');
+  if (a.entriesOut && (!a.from || !a.to)) throw new Error('--entries-out needs --from and --to');
   return a;
 }
 
@@ -429,6 +433,29 @@ async function exportLeave(frame, cfg, from, to) {
     }
   }
   return { leave: out, unrecognised };
+}
+
+/** Every calendar entry between from and to (inclusive), read-only: { "yyyy-mm-dd": ["entry text", ...] }. */
+async function exportEntries(frame, cfg, from, to) {
+  const out = {};
+  const sel = cfg.selectors;
+  const ignore = sel.cellTextIgnoreRegex ? new RegExp(sel.cellTextIgnoreRegex, 'gi') : null;
+  const f = parseYmd(from);
+  const t = parseYmd(to);
+  for (let y = f.y, m = f.m; y < t.y || (y === t.y && m <= t.m); m === 12 ? (y++, m = 1) : m++) {
+    await gotoMonth(frame, cfg, y, m);
+    for (const c of await stableCells(frame, cfg)) {
+      if (c.other) continue;
+      const date = c.key ? `${c.key.slice(0, 4)}-${c.key.slice(4, 6)}-${c.key.slice(6, 8)}` : `${y}-${pad(m)}-${pad(c.day)}`;
+      if (date < from || date > to) continue;
+      const cls = classifyCell(c, sel);
+      let entries = (c.entries || []).map((e) => (ignore ? e.replace(ignore, '') : e).trim()).filter(Boolean);
+      if (!entries.length && cls.text) entries = splitEntries(cls.text);
+      if (!entries.length && cls.kind === 'holiday') entries = ['Holiday'];
+      out[date] = entries;
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- page / login
@@ -814,7 +841,7 @@ async function main() {
   let leaveFailed = false;
   let context = null;
   try {
-    if (jobs.length || args.leaveOut) {
+    if (jobs.length || args.leaveOut || args.entriesOut) {
       context = await launch(cfg, args.headless);
       const page = context.pages()[0] || (await context.newPage());
       const frame = await openCalendar(page, cfg, args.headless);
@@ -822,7 +849,7 @@ async function main() {
         loginNeeded = true;
         for (const j of jobs) { j.result = 'error'; j.detail = 'Infor sign-in needed (headless run stopped at the login page)'; }
       } else if (!frame) {
-        if (args.leaveOut) { leaveFailed = true; log('Leave export failed: HCM calendar could not be opened'); }
+        if (args.leaveOut || args.entriesOut) { leaveFailed = true; log('Calendar export failed: HCM calendar could not be opened'); }
         for (const j of jobs) { j.result = 'error'; j.detail = 'HCM calendar could not be opened (login timeout or page changed)'; }
       } else {
         if (args.leaveOut) {
@@ -833,6 +860,11 @@ async function main() {
           log(`Leave ${args.from}..${args.to}: ${Object.keys(leave).length ? Object.entries(leave).map(([d, k]) => `${d}=${k}`).join(', ') : 'none'}`);
           // entries that are neither Telecommuting nor a recognised leave: the orchestrator asks the user to check them
           for (const u of unrecognised) log(`UNRECOGNISED ${u.date}: ${u.text}`);
+        }
+        if (args.entriesOut) {
+          const entries = await exportEntries(frame, cfg, args.from, args.to);
+          fs.writeFileSync(path.resolve(args.entriesOut), JSON.stringify(entries, null, 2));
+          log(`Entries ${args.from}..${args.to}: ${Object.keys(entries).length} day(s) read`);
         }
         const state = { strategy: null };
         for (const job of jobs) {
