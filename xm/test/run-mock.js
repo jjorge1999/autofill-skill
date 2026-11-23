@@ -201,6 +201,29 @@ const tests = [
     assert.strictEqual(r.exitCode, 5);
     assert.strictEqual(r.log.error.code, 'LOGIN_NEEDED');
   }],
+  ['--check-login on a login page exits 5', async () => {
+    const r = await run(['--check-login', '--headless', '--profile', path.join(tmp, 'profile'), '--config', loginCfgFile,
+      '--url', 'data:text/html,<input type="password">']);
+    assert.strictEqual(r.exitCode, 5);
+    assert.strictEqual(r.log.error.code, 'LOGIN_NEEDED');
+  }],
+  ['--check-login with a valid session stops after sign-in and saves nothing', async () => {
+    // unknown days must not stop it: no summary, no overrides
+    const { exitCode, log, state } = await (async () => {
+      let st = null;
+      const r = await run(['--check-login', '--headless', '--profile', path.join(tmp, 'profile'), '--config', cfgFile, '--url', portal], {
+        beforeClose: async page => {
+          const f = page.frames().find(x => x.url().includes('mock-xm.html'));
+          st = f ? await f.evaluate(() => window.mockState) : null;
+        },
+      });
+      return { ...r, state: st };
+    })();
+    assert.strictEqual(exitCode, 0, log.error && log.error.message);
+    assert.strictEqual(log.result, 'login-ok');
+    assert.ok(!log.steps.some(s => /Save clicked|Submit clicked|Date = /.test(s.msg)), log.steps.map(s => s.msg).join(' | '));
+    if (state) assert.ok(!state.headerSaved && !state.submitted, JSON.stringify(state));
+  }],
 ];
 
 (async () => {

@@ -10,6 +10,10 @@
 .PARAMETER Force
   Reconsider the last 14 days for HCM regardless of the saved state (the HCM filer stays idempotent).
   XM weeks already filed stay done; -Force never redoes XM.
+.PARAMETER Retry
+  Evening retry run (scheduled after file_time): does the normal run only when HCM or XM is still due -
+  e.g. the file_time run failed (no network, expired sign-in) or a day's question was not answered.
+  Otherwise it exits quietly, so retries add no notifications.
 .PARAMETER Today
   Pretend the run happens at the end of this day (testing / catching up). Must not be later than the real date.
 #>
@@ -17,6 +21,7 @@
 param(
     [switch]$WhatIf,
     [switch]$Force,
+    [switch]$Retry,
     [string]$ConfigPath,
     [datetime]$Today = (Get-Date).Date
 )
@@ -118,6 +123,14 @@ try {
     $tempoRange = Get-TempoRange -State $state -Today $lastDay
     $xmWeeks = Get-XmWeeksDue -State $state -Today $lastDay
     $xmWeeks = @($xmWeeks)
+    if ($Retry -and -not $range -and -not $xmWeeks.Count) {
+        # HCM and XM are done; Tempo alone does not justify a retry (its problems are reported by the file_time run)
+        Write-RunLog 'Retry: HCM and XM already done; nothing to retry.'
+        $attention = @()
+        if (-not $WhatIf -and $skippedWeeks.Count) { Save-AutoFileState -State $state -Path $statePath }
+        return
+    }
+    if ($Retry) { Write-RunLog 'Retry: HCM or XM still due; running again.' }
     if (-not $range -and -not $tempoRange -and -not $xmWeeks.Count) {
         Write-RunLog 'Nothing due.'
         if (-not $WhatIf -and $skippedWeeks.Count) { Save-AutoFileState -State $state -Path $statePath }

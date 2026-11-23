@@ -16,12 +16,15 @@ param(
     [datetime]$To = (Get-Date).Date,
     [switch]$AsJson,
     [string]$JsonPath,
-    [string]$ConfigPath = (Join-Path $PSScriptRoot 'config.json'),
+    [string]$ConfigPath,
     [string]$LogPath
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'Presence.Common.ps1')
+# $PSScriptRoot is empty when Windows PowerShell 5.1 runs -File with redirected stdin (Task Scheduler)
+$here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+if (-not $ConfigPath) { $ConfigPath = Join-Path $here 'config.json' }
+. (Join-Path $here 'Presence.Common.ps1')
 
 $config = Get-InforConfig -Path $ConfigPath
 if (-not $LogPath) { $LogPath = Resolve-LogPath $config.log_path }

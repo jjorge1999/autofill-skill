@@ -33,7 +33,8 @@ function parseArgs(argv) {
   const takes = { '--week': 'week', '--summary': 'summary', '--mode': 'mode', '--config': 'config',
     '--overrides': 'overrides', '--holidays': 'holidays', '--url': 'url', '--profile': 'profile', '--leave': 'leave' };
   const flags = { '--dry-run': 'dryRun', '--headless': 'headless', '--assume-unknown-workday': 'assumeUnknownWorkday',
-    '--force-edit': 'forceEdit', '--no-import': 'noImport', '--non-interactive': 'nonInteractive', '--help': 'help', '-h': 'help' };
+    '--force-edit': 'forceEdit', '--no-import': 'noImport', '--non-interactive': 'nonInteractive', '--check-login': 'checkLogin',
+    '--help': 'help', '-h': 'help' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (takes[a]) {
@@ -330,7 +331,7 @@ async function run(argv, hooks = {}) {
     const opts = parseArgs(argv);
     log.options = opts;
     if (opts.help) {
-      console.log('Usage: node file-xm.js --summary <file> [--week yyyy-MM-dd] [--mode draft|submit] [--dry-run] [--headless] [--assume-unknown-workday] [--force-edit] [--non-interactive] [--leave <file>]');
+      console.log('Usage: node file-xm.js --summary <file> [--week yyyy-MM-dd] [--mode draft|submit] [--dry-run] [--headless] [--assume-unknown-workday] [--force-edit] [--non-interactive] [--leave <file>]\n       node file-xm.js --check-login --headless   (sign-in check only: opens XM, touches no timesheet)');
       log.result = 'help';
       return { exitCode: EXIT.OK, log };
     }
@@ -346,6 +347,9 @@ async function run(argv, hooks = {}) {
       throw new XmError('UNSUPPORTED', '--no-import is not supported yet: without importing the previous timesheet the rows would have to be added one by one with Add. Run without --no-import.');
     }
 
+    // --check-login: only confirm the saved Infor session still works (the morning check), so an
+    // expired sign-in is found hours before the filing run. No week is classified and nothing is opened or saved.
+    if (opts.checkLogin) opts.assumeUnknownWorkday = true;
     // 1. classify the week
     const week = weekOf(opts.week, cfg);
     log.week = { start: iso(week.start), end: iso(week.end) };
@@ -439,6 +443,21 @@ async function run(argv, hooks = {}) {
       await sleep(T.pollMs);
     }
     step('logged in');
+    if (opts.checkLogin) {
+      // the loop above can pass on the portal URL before an expired session redirects to sign-in,
+      // so only report OK once XM itself is on screen (home page or Document Header)
+      let home = null;
+      for (const until = Date.now() + T.headerMs; !home && Date.now() < until; await sleep(T.pollMs)) {
+        home = (await findFrame(page, S.documentHeader)) || (await findFrame(page, 'text=/Create a New/i'));
+      }
+      if (!home) {
+        if (await findFrame(page, S.loginForm)) throw new XmError('LOGIN_NEEDED', 'Infor sign-in needed: XM showed the login page.');
+        throw new XmError('NAV', 'XM home page did not appear after sign-in.');
+      }
+      step('XM home page reached');
+      log.result = 'login-ok';
+      return { exitCode: EXIT.OK, log };
+    }
 
     // 4. reach the Document Header screen
     let frame = await waitForFrame(page, S.documentHeader, Math.min(5000, T.headerMs), T.pollMs);
