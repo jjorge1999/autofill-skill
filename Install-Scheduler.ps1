@@ -51,6 +51,19 @@ foreach ($w in @($config.workdays)) {
 }
 if ($days.Count -eq 0) { throw 'config.json workdays is empty.' }
 
+# Validate file_time and retry_times up front so an invalid config registers nothing.
+$fileTime = if ($config.PSObject.Properties.Name -contains 'file_time' -and $config.file_time) { [string]$config.file_time } else { '16:30' }
+$fileAt = [datetime]::ParseExact($fileTime, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+$retryTimes = if ($config.PSObject.Properties.Name -contains 'retry_times') { @($config.retry_times) } else { @('17:30', '19:00') }
+$retryTimes = @($retryTimes | Where-Object { $_ })
+foreach ($t in $retryTimes) {
+    $rt = [datetime]::MinValue
+    if (-not [datetime]::TryParseExact([string]$t, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$rt)) {
+        throw "config retry_times entry '$t' is not a valid HH:mm time"
+    }
+    if ($rt.TimeOfDay -le $fileAt.TimeOfDay) { throw "config retry_times entry '$t' must be later than file_time $fileTime" }
+}
+
 $detectScript = Join-Path $here 'Detect-Presence.ps1'
 $userId = "$env:USERDOMAIN\$env:USERNAME"
 
@@ -76,8 +89,6 @@ Write-Host "Registered '$taskName' for $userId"
 Write-Host ("  Times: " + (@($config.check_times) -join ', ') + " on " + (@($config.workdays) -join ', ') + ", plus at logon")
 Write-Host "  Script: $detectScript"
 
-$fileTime = if ($config.PSObject.Properties.Name -contains 'file_time' -and $config.file_time) { [string]$config.file_time } else { '16:30' }
-$fileAt = [datetime]::ParseExact($fileTime, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
 $fileScript = Join-Path $here 'Invoke-AutoFile.ps1'
 $fileAction = New-ScheduledTaskAction -Execute 'powershell.exe' `
     -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$fileScript`"" `
@@ -99,8 +110,6 @@ Write-Host ("  Time: $fileTime on " + (@($config.workdays) -join ', ') + ", plus
 Write-Host "  Script: $fileScript"
 
 # --- evening retries: a failed or unanswered file_time run gets more chances the same day
-$retryTimes = if ($config.PSObject.Properties.Name -contains 'retry_times') { @($config.retry_times) } else { @('17:30', '19:00') }
-$retryTimes = @($retryTimes | Where-Object { $_ })
 if ($retryTimes.Count) {
     $retryAction = New-ScheduledTaskAction -Execute 'powershell.exe' `
         -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$fileScript`" -Retry" `
@@ -108,7 +117,6 @@ if ($retryTimes.Count) {
     $retryTriggers = @()
     foreach ($t in $retryTimes) {
         $at = [datetime]::ParseExact($t, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
-        if ($at.TimeOfDay -le $fileAt.TimeOfDay) { throw "config retry_times entry '$t' must be later than file_time $fileTime" }
         $retryTriggers += New-ScheduledTaskTrigger -Weekly -WeeksInterval 1 -DaysOfWeek $days -At $at
     }
     Register-ScheduledTask -TaskName $retryTaskName -Action $retryAction -Trigger $retryTriggers -Principal $principal `

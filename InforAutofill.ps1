@@ -377,7 +377,7 @@ $ui.FileBtn.Add_Click({ Invoke-Safe {
 } })
 $ui.ScheduleBtn.Add_Click({ Invoke-Safe {
     $on = [bool](Get-FileTask)
-    $msg = $(if ($on) { 'Turn automatic filing off? This removes both scheduled tasks (presence checks and filing).' } else { 'Turn automatic filing on? This registers the presence checks and the filing task for your user.' })
+    $msg = $(if ($on) { 'Turn automatic filing off? This removes all InforAutofill scheduled tasks (presence checks, filing, retries and the sign-in check).' } else { 'Turn automatic filing on? This registers the presence checks and the filing task for your user.' })
     $r = [System.Windows.MessageBox]::Show($win, $msg, 'InforAutofill', 'OKCancel', 'Question')
     if ($r -ne 'OK') { return }
     $win.Cursor = 'Wait'
