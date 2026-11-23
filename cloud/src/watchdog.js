@@ -1,7 +1,5 @@
 import { manilaDate, addDays, weekday, weekStart, isWorkday } from './time.js';
 
-export const SAT_CRON = '0 1 * * SAT';
-
 /** Why `date` is not fully filed (empty = fine). Tempo is deliberately ignored. */
 export async function reasonsFor(db, date) {
   const reasons = [];
@@ -44,10 +42,13 @@ export async function cleanup(db, today) {
   ]);
 }
 
-/** Weekday cron checks today; the Saturday cron re-checks Friday (in case Friday's push failed). */
-export async function runWatchdog(env, { cron, nowMs = Date.now(), fetchFn = fetch } = {}) {
+/**
+ * One cron (19:30 Manila, Mon-Sat). The date comes from the Manila day, not the cron string:
+ * Mon-Fri check today; Saturday re-checks Friday (in case Friday's push failed). `cron` is accepted but ignored.
+ */
+export async function runWatchdog(env, { nowMs = Date.now(), fetchFn = fetch } = {}) {
   const today = manilaDate(nowMs);
-  const date = cron === SAT_CRON ? addDays(today, -1) : today;
+  const date = weekday(today) === 6 ? addDays(today, -1) : today;
   try {
     return await alertFor(env, date, nowMs, fetchFn);
   } finally {

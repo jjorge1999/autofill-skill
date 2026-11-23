@@ -89,7 +89,7 @@ An optional window shows the state of things and drives filing. Run `.\Install-U
 
 - **Page:** a banner for the latest reportable day (green all filed, amber needs your answer, red not filed, naming HCM, Tempo or XM) and a table of the last 14 workdays with HCM, XM (Fridays) and Tempo status. The page is behind Cloudflare Access.
 - **Privacy:** the PC sends only done / pending / failed per system after every run - never WFH/office/leave or any Infor data.
-- **Alerts:** at 19:30 Manila on workdays (plus a Saturday catch-up for Friday) the Worker sends one ntfy push to your phone if HCM or the Friday XM week is not filed. Tempo shows on the page but never alerts.
+- **Alerts:** at 19:30 Manila, Monday to Saturday (the Saturday run re-checks Friday) the Worker sends one ntfy push to your phone if HCM or the Friday XM week is not filed. Tempo shows on the page but never alerts.
 - **Fixed times:** the 16:30 page cutoff and the 19:30 alert are set in `cloud/` and do not follow a changed `file_time`.
 - **PC off:** on a holiday or leave day with the PC off there is no report, so you can get one "no report from your PC" push; ignore it.
 - **Setup:** one time, see `GETTING-STARTED.md` section 7c.

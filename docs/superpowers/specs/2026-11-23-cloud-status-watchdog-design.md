@@ -25,7 +25,7 @@ One Cloudflare Worker, `inforautofill-status`, in a new `cloud/` folder (its own
 |---|---|
 | `POST /api/report` | The PC reports the filing status after every run |
 | `GET /` | Status page |
-| `scheduled()` | Watchdog (19:30 Manila, workdays) and Saturday catch-up |
+| `scheduled()` | Watchdog (19:30 Manila, Monday to Saturday; Saturday re-checks Friday) |
 
 Storage: Cloudflare D1 (binding `DB`). Alerts: ntfy.sh push to a private random topic.
 Protection: Cloudflare Access on the `workers.dev` hostname, plus checks inside the Worker.
@@ -109,7 +109,7 @@ retries resend the full state, a failed 16:30 report is corrected by 17:30/19:00
 
 ### Watchdog (`scheduled()`)
 
-Crons (UTC): `30 11 * * MON-FRI` (19:30 Manila) and `0 1 * * SAT` (Saturday 09:00 Manila).
+Cron (UTC): `30 11 * * MON-SAT` (19:30 Manila, Monday to Saturday). Single cron because the account's free plan allows 5 cron triggers per account.
 
 At 19:30 on a workday, for today (Manila date):
 1. No `days` row for today → reason "no report from your PC today".
@@ -121,7 +121,7 @@ If there is at least one reason and no `alerts` row for today: send one ntfy pus
 insert the `alerts` row. Tempo is shown on the page but never alerts. HCM leave/holiday days are
 reported as `done` by the PC, so they do not alert.
 
-Saturday 09:00 run: re-evaluates Friday and sends only if Friday's alert is still unsent (ntfy failed on
+Saturday 19:30 run: re-evaluates Friday and sends only if Friday's alert is still unsent (ntfy failed on
 Friday). Every scheduled run also deletes rows older than 90 days.
 
 ntfy: `POST https://ntfy.sh/<NTFY_TOPIC>` with title "InforAutofill", priority high, a click link to the

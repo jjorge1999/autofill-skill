@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { env } from 'cloudflare:test';
-import { runWatchdog, cleanup, SAT_CRON } from '../src/watchdog.js';
+import { runWatchdog, cleanup } from '../src/watchdog.js';
 
-const WEEKDAY_CRON = '30 11 * * MON-FRI';
+const CRON = '30 11 * * MON-SAT';
 const FRI_1930 = Date.parse('2026-11-27T11:30:00Z'); // Fri 27 Nov 19:30 Manila
 const WED_1930 = Date.parse('2026-11-25T11:30:00Z');
-const SAT_0900 = Date.parse('2026-11-28T01:00:00Z');
+const SAT_1930 = Date.parse('2026-11-28T11:30:00Z'); // Sat 28 Nov 19:30 Manila
 
 function fakeFetch(status = 200) {
   const calls = [];
@@ -15,7 +15,7 @@ function fakeFetch(status = 200) {
 const day = (date, hcm, tempo = 'done') =>
   env.DB.prepare('INSERT INTO days VALUES (?1, ?2, ?3, ?4)').bind(date, hcm, tempo, 'x').run();
 const week = (ws, xm) => env.DB.prepare('INSERT INTO weeks VALUES (?1, ?2, ?3)').bind(ws, xm, 'x').run();
-const run = (nowMs, f, cron = WEEKDAY_CRON) => runWatchdog(env, { cron, nowMs, fetchFn: f.fn });
+const run = (nowMs, f, cron = CRON) => runWatchdog(env, { cron, nowMs, fetchFn: f.fn });
 
 describe('watchdog', () => {
   it('no report today -> one push, alert recorded', async () => {
@@ -69,12 +69,27 @@ describe('watchdog', () => {
     const good = fakeFetch();
     expect((await run(WED_1930, good)).sent).toBe(true);
   });
-  it('Saturday catch-up re-evaluates Friday', async () => {
+  it('Saturday 19:30 re-evaluates Friday', async () => {
     const f = fakeFetch();
-    const r = await run(SAT_0900, f, SAT_CRON);
+    const r = await run(SAT_1930, f, '30 11 * * MON-SAT');
     expect(r.date).toBe('2026-11-27');
     expect(r.reasons).toContain("XM: this week's timesheet not submitted");
     expect(f.calls).toHaveLength(1);
+  });
+  it('Saturday run with Friday already alerted -> no push', async () => {
+    await env.DB.prepare('INSERT INTO alerts VALUES (?1, ?2, ?3)').bind('2026-11-27', 'x', 'y').run();
+    const f = fakeFetch();
+    expect((await run(SAT_1930, f)).sent).toBe(false);
+    expect(f.calls).toHaveLength(0);
+  });
+  it('Saturday run with Friday all done -> no push', async () => {
+    await day('2026-11-27', 'done');
+    await week('2026-11-22', 'done');
+    const f = fakeFetch();
+    const r = await run(SAT_1930, f);
+    expect(r.date).toBe('2026-11-27');
+    expect(r.sent).toBe(false);
+    expect(f.calls).toHaveLength(0);
   });
   it('cleanup deletes rows older than 90 days', async () => {
     await day('2026-08-01', 'done');

@@ -5,13 +5,13 @@
   "workers_dev": true,
   // no second, unprotected *.workers.dev preview hostname
   "preview_urls": false,
-  "triggers": { "crons": ["30 11 * * MON-FRI", "0 1 * * SAT"] },
+  "triggers": { "crons": ["30 11 * * MON-SAT"] },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "inforautofill-status",
       // replaced in Task 8 with the id printed by `wrangler d1 create`
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "6d6734ac-75b0-44e7-b36e-6a4c52e44945",
       "migrations_dir": "migrations"
     }
   ],
