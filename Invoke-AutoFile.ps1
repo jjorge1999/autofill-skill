@@ -197,6 +197,7 @@ try {
                 Write-RunLog ("Answers: {0}" -f (($answers.Keys | Sort-Object | ForEach-Object { "$_=$($answers[$_])" }) -join ', '))
                 $wfh = @($answers.Keys | Where-Object { $answers[$_] -eq 'wfh' } | Sort-Object)
                 if ($wfh.Count) {
+                    Remove-Item -LiteralPath $entriesPath -ErrorAction SilentlyContinue   # a failed re-export must not leave the pre-filing one behind
                     $code = Invoke-Filer -Name 'HCM' -Script $hcmScript -Arguments (@('-From', $wfh[0], '-To', $wfh[-1], '--mode', 'submit', '--headless') + $entriesArgs)
                     $hf2 = Get-HcmFilerFindings -Output $script:FilerOutput
                     $filed += @($hf2.Filed | ForEach-Object { "HCM Telecommuting $_" })

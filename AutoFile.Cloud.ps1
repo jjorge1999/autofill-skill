@@ -28,9 +28,12 @@ function Get-CloudStatusPayload {
         $day = [ordered]@{ date = $iso; hcm = $hcm; tempo = $tempo }
         if ($Seen) {
             $day.hcm_seen = if ($Seen.Hcm -and $Seen.Hcm.ContainsKey($iso)) { [string]$Seen.Hcm[$iso] } else { 'unknown' }
-            $day.tempo_hours = if ($null -eq $Seen.TempoHours) { $null }
-                               elseif ($Seen.TempoHours.ContainsKey($iso)) { [math]::Round([double]$Seen.TempoHours[$iso], 2) }
-                               else { 0 }
+            $hours = if ($null -eq $Seen.TempoHours) { $null }
+                     elseif ($Seen.TempoHours.ContainsKey($iso)) { [math]::Round([double]$Seen.TempoHours[$iso], 2) }
+                     else { 0 }
+            # the Worker rejects the whole report for a value outside 0..24
+            if ($null -ne $hours -and ($hours -lt 0 -or $hours -gt 24)) { $hours = $null }
+            $day.tempo_hours = $hours
         }
         $days += $day
     }

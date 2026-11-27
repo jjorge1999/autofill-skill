@@ -13,18 +13,21 @@ function Assert-Equal($Expected, $Actual, [string]$Name) {
 }
 
 $entries = @{ '2026-11-23' = @('Telecommuting: Full Day'); '2026-11-24' = @('Sick Leave: Full Day'); '2026-11-16' = @('49th ASEAN Summit') }
-$ov = @{ '2026-11-25' = 'office'; '2026-11-26' = 'wfh'; '2026-11-19' = 'skip' }
-$pres = @{ '2026-11-27' = 'office'; '2026-11-20' = 'wfh'; '2026-11-26' = 'office' }
-$h = Get-HcmSeen -Dates @('2026-11-23', '2026-11-24', '2026-11-16', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-20', '2026-11-19', '2026-11-18') -Entries $entries -Overrides $ov -Presence $pres
+$ov = @{ '2026-11-25' = 'office'; '2026-11-26' = 'wfh'; '2026-11-19' = 'skip'; '2026-11-17' = 'Leave '; '2026-11-13' = 'wfh'; '2026-11-12' = 'wfh' }
+$pres = @{ '2026-11-27' = 'office'; '2026-11-20' = 'wfh'; '2026-11-26' = 'office'; '2026-11-13' = 'wfh' }
+$h = Get-HcmSeen -Dates @('2026-11-23', '2026-11-24', '2026-11-16', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-20', '2026-11-19', '2026-11-18', '2026-11-17', '2026-11-13', '2026-11-12') -Entries $entries -Overrides $ov -Presence $pres
 Assert-Equal 'filed' $h['2026-11-23'] 'Telecommuting entry = filed'
 Assert-Equal 'leave' $h['2026-11-24'] 'leave entry = leave'
 Assert-Equal 'leave' $h['2026-11-16'] 'holiday entry = leave'
 Assert-Equal 'office' $h['2026-11-25'] 'office override, no entry = office'
-Assert-Equal 'missing' $h['2026-11-26'] 'wfh override beats office reading = missing'
+Assert-Equal 'office' $h['2026-11-26'] 'office reading wins over a wfh override = office (filer never files it)'
 Assert-Equal 'office' $h['2026-11-27'] 'office reading, no entry = office'
 Assert-Equal 'missing' $h['2026-11-20'] 'wfh reading, no entry = missing'
 Assert-Equal 'office' $h['2026-11-19'] 'skip override = nothing expected'
 Assert-Equal 'missing' $h['2026-11-18'] 'unknown day, no entry = missing'
+Assert-Equal 'office' $h['2026-11-17'] 'leave override (any case/space), no entry = nothing to file'
+Assert-Equal 'missing' $h['2026-11-13'] 'wfh override with wfh reading, no entry = missing'
+Assert-Equal 'missing' $h['2026-11-12'] 'wfh override with unknown presence, no entry = missing'
 
 $weeks = @([pscustomobject]@{ start = '2026-11-15'; end = '2026-11-21'; label = 'x' })
 $x = Get-XmSeen -WeekStarts @('2026-11-15', '2026-11-22') -Weeks $weeks
@@ -49,6 +52,10 @@ Assert-Equal 'unknown' $thu.hcm_seen 'hcm_seen unknown when not in the map'
 Assert-Equal 8.25 $fri.tempo_hours 'tempo hours'
 Assert-Equal 0 $thu.tempo_hours 'no worklogs = 0h when Tempo was read'
 Assert-Equal 'exists' (@($p.weeks | Where-Object { $_.week_start -eq '2026-11-22' })[0]).xm_seen 'xm_seen'
+$p = Get-CloudStatusPayload -State (St) -LastDay (ConvertFrom-IsoDate '2026-11-27') -Seen @{ Hcm = @{}; TempoHours = @{ '2026-11-27' = 30; '2026-11-26' = -1; '2026-11-25' = 24 }; Xm = @{} }
+Assert-Equal $true ($null -eq (@($p.days | Where-Object { $_.date -eq '2026-11-27' })[0]).tempo_hours) 'tempo hours 30 (out of range) = null'
+Assert-Equal $true ($null -eq (@($p.days | Where-Object { $_.date -eq '2026-11-26' })[0]).tempo_hours) 'tempo hours -1 = null'
+Assert-Equal 24 (@($p.days | Where-Object { $_.date -eq '2026-11-25' })[0]).tempo_hours 'tempo hours 24 kept'
 $p = Get-CloudStatusPayload -State (St) -LastDay (ConvertFrom-IsoDate '2026-11-27') -Seen @{ Hcm = $null; TempoHours = $null; Xm = $null }
 Assert-Equal 'unknown' (@($p.days)[0]).hcm_seen 'HCM not read = unknown'
 Assert-Equal $true ($null -eq (@($p.days)[0]).tempo_hours) 'Tempo not read = null'

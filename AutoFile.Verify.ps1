@@ -9,10 +9,12 @@ function Get-HcmSeen {
         $texts = @(@($Entries[$d]) | Where-Object { $_ })
         if (@($texts | Where-Object { $_ -match 'telecommut' }).Count) { $out[$d] = 'filed'; continue }
         if ($texts.Count) { $out[$d] = 'leave'; continue }   # leave, holidays and other entries: something is filed
-        $ov = [string]$Overrides[$d]
-        if ($ov -match '^(office|skip|none|ignore)$') { $out[$d] = 'office' }
-        elseif (-not $ov -and [string]$Presence[$d] -eq 'office') { $out[$d] = 'office' }
-        else { $out[$d] = 'missing' }   # WFH, unknown, or leave answered but not filed in HCM
+        # same rules as planJobs in hcm/file-hcm.js: an office reading is never filed, whatever the override;
+        # office|skip|none|ignore|leave overrides mean nothing to file
+        $ov = ([string]$Overrides[$d]).Trim().ToLowerInvariant()
+        if ([string]$Presence[$d] -eq 'office') { $out[$d] = 'office' }
+        elseif ($ov -match '^(office|skip|none|ignore|leave)$') { $out[$d] = 'office' }
+        else { $out[$d] = 'missing' }   # WFH, unknown, or vacation/sick/holiday answered but not filed in HCM
     }
     return $out
 }

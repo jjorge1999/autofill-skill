@@ -455,6 +455,7 @@ async function exportEntries(frame, cfg, from, to) {
       let entries = (c.entries || []).map((e) => (ignore ? e.replace(ignore, '') : e).trim()).filter(Boolean);
       if (!entries.length && cls.text) entries = splitEntries(cls.text);
       if (!entries.length && cls.kind === 'holiday') entries = ['Holiday'];
+      if (!entries.length && cls.kind === 'existing') entries = ['(entry)'];   // has an event but no readable text: still filed
       out[date] = entries;
     }
   }
