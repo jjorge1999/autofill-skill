@@ -62,6 +62,7 @@ function usage() {
                        (entries that are neither Telecommuting nor leave are printed as "UNRECOGNISED <date>: <text>")
   --entries-out <path> read-only: write every HCM calendar entry for --from..--to as {"yyyy-mm-dd": ["<entry text>", ...]}
                        (Telecommuting with its status, leave, holidays); use with an empty --overrides so nothing is filed
+  --entries-from <d> --entries-to <d>  window for --entries-out (default --from/--to); read after filing
   --headless          run the browser hidden (login must already be cached)
   --config <path>      config file merged over hcm.config.json`);
 }
@@ -78,6 +79,8 @@ function parseArgs(argv) {
       case '--to': a.to = val(); break;
       case '--leave-out': a.leaveOut = val(); break;
       case '--entries-out': a.entriesOut = val(); break;
+      case '--entries-from': a.entriesFrom = val(); break;
+      case '--entries-to': a.entriesTo = val(); break;
       case '--mode': a.mode = val().toLowerCase(); break;
       case '--dry-run': a.dryRun = true; break;
       case '--headless': a.headless = true; break;
@@ -89,11 +92,11 @@ function parseArgs(argv) {
     }
   }
   if (!['draft', 'submit'].includes(a.mode)) throw new Error('--mode must be draft or submit');
-  for (const k of ['from', 'to', 'today']) {
+  for (const k of ['from', 'to', 'today', 'entriesFrom', 'entriesTo']) {
     if (a[k] && !/^\d{4}-\d{2}-\d{2}$/.test(a[k])) throw new Error(`--${k} must be yyyy-mm-dd`);
   }
   if (a.leaveOut && (!a.from || !a.to)) throw new Error('--leave-out needs --from and --to');
-  if (a.entriesOut && (!a.from || !a.to)) throw new Error('--entries-out needs --from and --to');
+  if (a.entriesOut && !((a.entriesFrom && a.entriesTo) || (a.from && a.to))) throw new Error('--entries-out needs --entries-from/--entries-to or --from/--to');
   return a;
 }
 
@@ -861,11 +864,6 @@ async function main() {
           // entries that are neither Telecommuting nor a recognised leave: the orchestrator asks the user to check them
           for (const u of unrecognised) log(`UNRECOGNISED ${u.date}: ${u.text}`);
         }
-        if (args.entriesOut) {
-          const entries = await exportEntries(frame, cfg, args.from, args.to);
-          fs.writeFileSync(path.resolve(args.entriesOut), JSON.stringify(entries, null, 2));
-          log(`Entries ${args.from}..${args.to}: ${Object.keys(entries).length} day(s) read`);
-        }
         const state = { strategy: null };
         for (const job of jobs) {
           try {
@@ -896,6 +894,16 @@ async function main() {
             job.detail = e.message.split('\n')[0];
           }
           log(`  ${job.date} ${job.plan} (${job.planCode}): ${job.result}${job.detail ? ' - ' + job.detail : ''}`);
+        }
+        if (args.entriesOut) {
+          const eFrom = args.entriesFrom || args.from, eTo = args.entriesTo || args.to;
+          try {
+            const entries = await exportEntries(frame, cfg, eFrom, eTo);
+            fs.writeFileSync(path.resolve(args.entriesOut), JSON.stringify(entries, null, 2));
+            log(`Entries ${eFrom}..${eTo}: ${Object.keys(entries).length} day(s) read`);
+          } catch (e) {
+            log(`Calendar export failed: ${e.message.split('\n')[0]}`);
+          }
         }
       }
     }
