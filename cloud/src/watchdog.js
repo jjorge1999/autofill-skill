@@ -1,15 +1,17 @@
 import { manilaDate, addDays, weekday, weekStart, isWorkday } from './time.js';
+import { effectiveHcm, effectiveXm } from './status.js';
 
 /** Why `date` is not fully filed (empty = fine). Tempo is deliberately ignored. */
 export async function reasonsFor(db, date) {
   const reasons = [];
-  const day = await db.prepare('SELECT hcm FROM days WHERE date = ?1').bind(date).first();
-  if (!day) reasons.push('no report from your PC today');
-  else if (day.hcm === 'pending') reasons.push('HCM: today needs your WFH/office answer');
-  else if (day.hcm === 'failed') reasons.push("HCM: today's filing failed - check autofile.log");
+  const day = await db.prepare('SELECT hcm, hcm_seen FROM days WHERE date = ?1').bind(date).first();
+  const h = effectiveHcm(day);
+  if (!h) reasons.push('no report from your PC today');
+  else if (h.status === 'pending') reasons.push('HCM: today needs your WFH/office answer');
+  else if (h.status === 'failed') reasons.push(h.verified ? 'HCM: today not filed in HCM (checked)' : "HCM: today's filing failed - check autofile.log");
   if (weekday(date) === 5) {
-    const wk = await db.prepare('SELECT xm FROM weeks WHERE week_start = ?1').bind(weekStart(date)).first();
-    if (!wk || wk.xm !== 'done') reasons.push("XM: this week's timesheet not submitted");
+    const x = effectiveXm(await db.prepare('SELECT xm, xm_seen FROM weeks WHERE week_start = ?1').bind(weekStart(date)).first());
+    if (!x || x.status !== 'done') reasons.push(x && x.verified ? "XM: this week's timesheet not found in XM (checked)" : "XM: this week's timesheet not submitted");
   }
   return reasons;
 }

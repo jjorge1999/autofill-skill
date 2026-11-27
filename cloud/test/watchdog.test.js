@@ -91,6 +91,24 @@ describe('watchdog', () => {
     expect(r.sent).toBe(false);
     expect(f.calls).toHaveLength(0);
   });
+  const seenDay = (date, hcm, hcmSeen) =>
+    env.DB.prepare('INSERT INTO days (date, hcm, tempo, updated_at, hcm_seen) VALUES (?1, ?2, ?3, ?4, ?5)').bind(date, hcm, 'done', 'x', hcmSeen).run();
+  it('verified missing alerts although the PC says done', async () => {
+    await seenDay('2026-11-25', 'done', 'missing');
+    const f = fakeFetch();
+    expect((await run(WED_1930, f)).reasons).toEqual(['HCM: today not filed in HCM (checked)']);
+  });
+  it('verified office does not alert although the PC says failed', async () => {
+    await seenDay('2026-11-25', 'failed', 'office');
+    const f = fakeFetch();
+    expect((await run(WED_1930, f)).sent).toBe(false);
+  });
+  it('verified missing XM week on Friday', async () => {
+    await day('2026-11-27', 'done');
+    await env.DB.prepare('INSERT INTO weeks (week_start, xm, updated_at, xm_seen) VALUES (?1, ?2, ?3, ?4)').bind('2026-11-22', 'done', 'x', 'missing').run();
+    const f = fakeFetch();
+    expect((await run(FRI_1930, f)).reasons).toEqual(["XM: this week's timesheet not found in XM (checked)"]);
+  });
   it('cleanup deletes rows older than 90 days', async () => {
     await day('2026-08-01', 'done');
     await day('2026-11-20', 'done');

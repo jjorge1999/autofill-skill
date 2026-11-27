@@ -38,6 +38,16 @@ describe('renderPage', () => {
     expect(html).toContain('Last report from PC: 2026-11-27 19:00 (Manila)');
     expect(html).not.toContain('<script');
   });
+  it('shows a check mark for verified cells, "not verified" otherwise, and Tempo hours', async () => {
+    await env.DB.prepare('INSERT INTO days (date, hcm, tempo, updated_at, hcm_seen, tempo_hours, seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
+      .bind('2026-11-26', 'done', 'failed', 'x', 'filed', 8.25, '2026-11-26T09:00:00.000Z').run();
+    await day('2026-11-25', 'done', 'done');
+    const html = await renderPage(env.DB, Date.parse('2026-11-27T09:00:00Z'));
+    expect(html).toContain('8.25h ✓');
+    expect(html).toContain('Done ✓');
+    expect(html).toContain('not verified');
+    expect(html).toContain('Last verified in Infor: 2026-11-26 17:00 (Manila)');
+  });
   it('before 16:30 the banner is about the previous workday', async () => {
     await day('2026-11-26', 'pending');
     const html = await renderPage(env.DB, Date.parse('2026-11-27T02:00:00Z')); // Fri 10:00
