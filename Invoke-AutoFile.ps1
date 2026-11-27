@@ -260,7 +260,9 @@ try {
         else { $failed += "XM week of $label (exit $code)" }
     }
 
-    # --- verify: read back what HCM, XM and Tempo now hold (never changes the run's result)
+    Save-AutoFileState -State $state -Path $statePath
+
+    # --- verify: read back what HCM, XM and Tempo now hold (never changes the run's result; after the state save so a kill here loses nothing)
     if (-not $WhatIf) {
         try {
             $presence = @{}
@@ -271,8 +273,6 @@ try {
             Write-RunLog ("verified: HCM {0}, XM {1}, Tempo {2}" -f $(if ($seen.Hcm) { 'read' } else { 'unknown' }), $(if ($seen.Xm) { 'read' } else { 'unknown' }), $(if ($null -ne $seen.TempoHours) { 'read' } else { 'unknown' }))
         } catch { Write-RunLog "verify failed: $($_.Exception.Message)"; $seen = $null }
     }
-
-    Save-AutoFileState -State $state -Path $statePath
 } catch {
     $failed += "orchestrator: $($_.Exception.Message)"
     Write-RunLog "ERROR $($_.Exception.Message)"
