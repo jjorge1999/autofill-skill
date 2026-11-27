@@ -13,8 +13,8 @@ function fakeFetch(status = 200) {
   return { fn, calls };
 }
 const day = (date, hcm, tempo = 'done') =>
-  env.DB.prepare('INSERT INTO days VALUES (?1, ?2, ?3, ?4)').bind(date, hcm, tempo, 'x').run();
-const week = (ws, xm) => env.DB.prepare('INSERT INTO weeks VALUES (?1, ?2, ?3)').bind(ws, xm, 'x').run();
+  env.DB.prepare('INSERT INTO days (date, hcm, tempo, updated_at) VALUES (?1, ?2, ?3, ?4)').bind(date, hcm, tempo, 'x').run();
+const week = (ws, xm) => env.DB.prepare('INSERT INTO weeks (week_start, xm, updated_at) VALUES (?1, ?2, ?3)').bind(ws, xm, 'x').run();
 const run = (nowMs, f, cron = CRON) => runWatchdog(env, { cron, nowMs, fetchFn: f.fn });
 
 describe('watchdog', () => {

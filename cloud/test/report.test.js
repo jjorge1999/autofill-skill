@@ -52,3 +52,35 @@ describe('POST /api/report', () => {
     expect(res.status).toBe(405);
   });
 });
+
+describe('verified fields', () => {
+  const seen = {
+    days: [{ date: '2026-11-27', hcm: 'done', tempo: 'done', hcm_seen: 'filed', tempo_hours: 8.25 }],
+    weeks: [{ week_start: '2026-11-22', xm: 'done', xm_seen: 'exists' }],
+  };
+  it('parseReport keeps them', () => expect(parseReport(seen)).toEqual(seen));
+  it('parseReport accepts tempo_hours null', () =>
+    expect(parseReport({ days: [{ date: '2026-11-27', hcm: 'done', tempo: 'done', tempo_hours: null }] }).days[0].tempo_hours).toBeNull());
+  it('rejects bad hcm_seen', () => expect(parseReport({ days: [{ date: '2026-11-27', hcm: 'done', tempo: 'done', hcm_seen: 'Sick Leave' }] })).toBeNull());
+  it('rejects bad xm_seen', () => expect(parseReport({ weeks: [{ week_start: '2026-11-22', xm: 'done', xm_seen: 'yes' }] })).toBeNull());
+  it('rejects tempo_hours out of range', () => expect(parseReport({ days: [{ date: '2026-11-27', hcm: 'done', tempo: 'done', tempo_hours: 25 }] })).toBeNull());
+  it('rounds tempo_hours to 2 decimals', () =>
+    expect(parseReport({ days: [{ date: '2026-11-27', hcm: 'done', tempo: 'done', tempo_hours: 8.3125 }] }).days[0].tempo_hours).toBe(8.31));
+  it('stores them; a later report without them keeps them', async () => {
+    expect((await post(seen)).status).toBe(204);
+    expect((await post(good)).status).toBe(204);
+    const d = await env.DB.prepare('SELECT hcm, hcm_seen, tempo_hours, seen_at FROM days WHERE date = ?1').bind('2026-11-27').first();
+    expect(d.hcm).toBe('done');
+    expect(d.hcm_seen).toBe('filed');
+    expect(d.tempo_hours).toBe(8.25);
+    expect(d.seen_at).toMatch(/^\d{4}-/);
+    const w = await env.DB.prepare('SELECT xm_seen FROM weeks WHERE week_start = ?1').bind('2026-11-22').first();
+    expect(w.xm_seen).toBe('exists');
+  });
+  it('a later report with new values overwrites them', async () => {
+    await post(seen);
+    await post({ days: [{ ...seen.days[0], hcm_seen: 'missing', tempo_hours: null }], weeks: [{ ...seen.weeks[0], xm_seen: 'unknown' }] });
+    const d = await env.DB.prepare('SELECT hcm_seen, tempo_hours FROM days WHERE date = ?1').bind('2026-11-27').first();
+    expect(d).toEqual({ hcm_seen: 'missing', tempo_hours: null });
+  });
+});

@@ -1,0 +1,5 @@
+ALTER TABLE days  ADD COLUMN hcm_seen TEXT;
+ALTER TABLE days  ADD COLUMN tempo_hours REAL;
+ALTER TABLE days  ADD COLUMN seen_at TEXT;
+ALTER TABLE weeks ADD COLUMN xm_seen TEXT;
+ALTER TABLE weeks ADD COLUMN seen_at TEXT;

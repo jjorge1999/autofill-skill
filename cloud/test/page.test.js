@@ -6,7 +6,7 @@ import { testKeys, req } from './helpers.js';
 
 const FRI_1700 = Date.parse('2026-11-27T09:00:00Z'); // Fri 17:00 Manila
 const day = (date, hcm, tempo = 'done') =>
-  env.DB.prepare('INSERT INTO days VALUES (?1, ?2, ?3, ?4)').bind(date, hcm, tempo, 'x').run();
+  env.DB.prepare('INSERT INTO days (date, hcm, tempo, updated_at) VALUES (?1, ?2, ?3, ?4)').bind(date, hcm, tempo, 'x').run();
 
 describe('bannerFor', () => {
   it('no report', () => expect(bannerFor(undefined, undefined, false).cls).toBe('failed'));
@@ -27,7 +27,7 @@ describe('bannerFor', () => {
 describe('renderPage', () => {
   it('shows banner, 14 workday rows, XM only on Fridays, no-report rows, last report', async () => {
     await day('2026-11-27', 'done', 'done');
-    await env.DB.prepare('INSERT INTO weeks VALUES (?1, ?2, ?3)').bind('2026-11-22', 'done', 'x').run();
+    await env.DB.prepare('INSERT INTO weeks (week_start, xm, updated_at) VALUES (?1, ?2, ?3)').bind('2026-11-22', 'done', 'x').run();
     await env.DB.prepare("INSERT INTO meta VALUES ('last_report_at', '2026-11-27T11:00:00.000Z')").run();
     const html = await renderPage(env.DB, FRI_1700);
     expect(html).toContain('All filed');
