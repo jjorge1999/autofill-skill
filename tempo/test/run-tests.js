@@ -212,6 +212,17 @@ const posts = api => api.calls.filter(c => c.method === 'POST');
   assert.throws(() => validateConfig({ ...baseCfg, leaveWorklog: { description: 'x' } }), /leaveWorklog needs issueKey/);
   console.log('PASS  leave/holiday days get 8h on leaveWorklog');
 
+  // 10b. --totals: read-only hours per day
+  api = fakeApi([wl('2026-10-19', 101, 2), wl('2026-10-19', 999, 6.25), wl('2026-10-21', 202, 1.5)]);
+  lines.length = 0;
+  r = await run(['--totals', '--from', '2026-10-19', '--to', '2026-10-23', '--config', cfgFile], deps(api));
+  assert.strictEqual(r.exitCode, EXIT.OK, JSON.stringify(r.log.error));
+  assert.strictEqual(posts(api).length, 0);
+  assert.strictEqual(api.calls.length, 1);
+  assert.ok(lines.includes('TOTALS {"2026-10-19":8.25,"2026-10-21":1.5}'), lines.join('\n'));
+  assert.strictEqual(r.log.result, 'totals');
+  console.log('PASS  --totals prints hours per day, read-only');
+
   // 11. helpers
   assert.strictEqual(addTime('09:00:00', 2 * 3600 + 30 * 60), '11:30:00');
   assert.strictEqual(planDay([], [{ issueId: 1, hours: 8 }], 8 * 3600).action, 'create');

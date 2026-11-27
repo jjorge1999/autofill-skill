@@ -43,7 +43,7 @@ function parseArgs(argv) {
   const o = {};
   const takes = { '--from': 'from', '--to': 'to', '--leave': 'leave', '--skip': 'skip', '--config': 'config', '--recent': 'recent', '--account': 'account',
     '--overrides': 'overrides', '--holidays': 'holidays' };
-  const flags = { '--dry-run': 'dryRun', '--check': 'check', '--help': 'help', '-h': 'help' };
+  const flags = { '--dry-run': 'dryRun', '--check': 'check', '--totals': 'totals', '--help': 'help', '-h': 'help' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (takes[a]) {
@@ -273,7 +273,8 @@ async function run(argv, deps = {}) {
     if (opts.help) {
       out('Usage: node file-tempo.js --from yyyy-MM-dd --to yyyy-MM-dd [--leave <hcm-leave.json>] [--skip d1,d2] [--dry-run] [--config <file>]\n' +
         '       node file-tempo.js --check          (is the token accepted?)\n' +
-        '       node file-tempo.js --recent <days> [--account <id>]  (read-only: your recent worklogs by issue id)');
+        '       node file-tempo.js --recent <days> [--account <id>]  (read-only: your recent worklogs by issue id)\n' +
+        '       node file-tempo.js --totals --from d --to d   (read-only: TOTALS {date: hours})');
       log.result = 'help';
       return { exitCode: EXIT.OK, log };
     }
@@ -325,6 +326,20 @@ async function run(argv, deps = {}) {
       step(`  hours by issue id: ${[...issues].sort((x, y) => y[1] - x[1]).map(([i, s]) => `${i}=${fmtH(s)}`).join(', ') || 'none'}`);
       step(`  hours by day: ${[...byDay].sort().map(([d, s]) => `${d.slice(5)}=${fmtH(s)}`).join(' ') || 'none'}`);
       log.result = 'recent';
+      return { exitCode: EXIT.OK, log };
+    }
+    if (opts.totals) {
+      const from = parseIso(opts.from), to = parseIso(opts.to || opts.from);
+      if (!from || !to) throw new TempoError('ARGS', '--totals needs --from (and --to) as yyyy-MM-dd');
+      if (!cfg.authorAccountId) throw new TempoError('CONFIG', '--totals needs authorAccountId in tempo.config.json');
+      const base = String(cfg.apiBaseUrl || 'https://api.tempo.io/4').replace(/\/+$/, '');
+      const all = await fetchWorklogs(fetchImpl, base, `Bearer ${readToken(cfg, env)}`, cfg.authorAccountId, iso(from), iso(to));
+      const byDay = {};
+      for (const w of all) byDay[w.date] = (byDay[w.date] || 0) + w.seconds;
+      const totals = {};
+      for (const d of Object.keys(byDay).sort()) totals[d] = Math.round(byDay[d] / 36) / 100;
+      out('TOTALS ' + JSON.stringify(totals));
+      log.result = 'totals';
       return { exitCode: EXIT.OK, log };
     }
     validateConfig(cfg);
