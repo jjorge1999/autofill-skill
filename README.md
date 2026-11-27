@@ -88,7 +88,8 @@ An optional window shows the state of things and drives filing. Run `.\Install-U
 `cloud/` is a Cloudflare Worker (free plan) that gives you a private status page and phone alerts.
 
 - **Page:** a banner for the latest reportable day (green all filed, amber needs your answer, red not filed, naming HCM, Tempo or XM) and a table of the last 14 workdays with HCM, XM (Fridays) and Tempo status. The page is behind Cloudflare Access.
-- **Privacy:** the PC sends only done / pending / failed per system after every run - never WFH/office/leave or any Infor data.
+- **Verified:** at the end of each filing run the PC also reads what HCM, XM and Tempo actually hold. A cell with ✓ comes from that reading (it wins over the PC's own record, also for the 19:30 alert); "not verified" means the reading failed (e.g. expired sign-in) and the PC's record is shown. Runs that find nothing due (most 17:30/19:00 retries) do not re-read, so a day you filed by hand after 16:30 can still show red until the next run. Run `.\Get-FilingStatus.ps1 -From yyyy-MM-dd -To yyyy-MM-dd` to check any range directly.
+- **Privacy:** the PC sends only done / pending / failed per system after every run, plus per day filed / leave / office / missing for HCM, Tempo hours, and per week exists / missing for XM - never entry names, issue ids or other Infor text.
 - **Alerts:** at 19:30 Manila, Monday to Saturday (the Saturday run re-checks Friday) the Worker sends one ntfy push to your phone if HCM or the Friday XM week is not filed. Tempo shows on the page but never alerts.
 - **Fixed times:** the 16:30 page cutoff and the 19:30 alert are set in `cloud/` and do not follow a changed `file_time`.
 - **PC off:** on a holiday or leave day with the PC off there is no report, so you can get one "no report from your PC" push; ignore it.
