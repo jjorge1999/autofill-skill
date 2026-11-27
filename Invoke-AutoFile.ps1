@@ -34,6 +34,7 @@ if (-not $ConfigPath) { $ConfigPath = Join-Path $here 'config.json' }
 . (Join-Path $here 'AutoFile.Common.ps1')
 . (Join-Path $here 'AutoFile.UI.ps1')
 . (Join-Path $here 'AutoFile.Cloud.ps1')
+. (Join-Path $here 'AutoFile.Verify.ps1')
 if ($Today.Date -gt (Get-Date).Date) {
     throw "-Today $(ConvertTo-IsoDate $Today) is later than the real date $(ConvertTo-IsoDate (Get-Date).Date); future days are never filed."
 }
@@ -44,6 +45,7 @@ New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 $statePath = Join-Path $dataDir 'autofile-state.json'
 $runLogPath = Join-Path $dataDir 'autofile.log'
 $leavePath = Join-Path $dataDir 'hcm-leave.json'
+$entriesPath = Join-Path $dataDir 'hcm-entries.json'
 $overridesPath = Join-Path $here 'hcm\overrides.json'
 $hcmScript = Join-Path $here 'hcm\run-hcm.ps1'
 $xmScript = Join-Path $here 'xm\run-xm.ps1'
@@ -86,7 +88,7 @@ if (-not $WhatIf) {
 $filed = @()
 $failed = @()
 $attention = @()
-$state = $null; $lastDay = $null; $pending = @()   # read by the cloud report in finally
+$state = $null; $lastDay = $null; $pending = @(); $seen = $null   # read by the cloud report in finally
 try {
     Write-RunLog "=== run for $(ConvertTo-IsoDate $Today)$(if ($WhatIf) { ' (WhatIf)' })"
     if (-not $WhatIf) {
@@ -168,7 +170,10 @@ try {
 
     # --- HCM: file WFH days and export leave
     Remove-Item -LiteralPath $leavePath -ErrorAction SilentlyContinue
-    $hcmArgs = @('-From', (ConvertTo-IsoDate $from), '-To', (ConvertTo-IsoDate $to), '--mode', 'submit', '--headless', '--leave-out', $leavePath)
+    Remove-Item -LiteralPath $entriesPath -ErrorAction SilentlyContinue
+    $verifyFrom = $lastDay.AddDays(-20)   # the 21 days the cloud report covers
+    $entriesArgs = @('--entries-out', $entriesPath, '--entries-from', (ConvertTo-IsoDate $verifyFrom), '--entries-to', (ConvertTo-IsoDate $lastDay))
+    $hcmArgs = @('-From', (ConvertTo-IsoDate $from), '-To', (ConvertTo-IsoDate $to), '--mode', 'submit', '--headless', '--leave-out', $leavePath) + $entriesArgs
     $hcmCode = Invoke-Filer -Name 'HCM' -Script $hcmScript -Arguments $hcmArgs
     $hf = Get-HcmFilerFindings -Output $script:FilerOutput
     $filed += @($hf.Filed | ForEach-Object { "HCM Telecommuting $_" })
@@ -192,7 +197,7 @@ try {
                 Write-RunLog ("Answers: {0}" -f (($answers.Keys | Sort-Object | ForEach-Object { "$_=$($answers[$_])" }) -join ', '))
                 $wfh = @($answers.Keys | Where-Object { $answers[$_] -eq 'wfh' } | Sort-Object)
                 if ($wfh.Count) {
-                    $code = Invoke-Filer -Name 'HCM' -Script $hcmScript -Arguments @('-From', $wfh[0], '-To', $wfh[-1], '--mode', 'submit', '--headless')
+                    $code = Invoke-Filer -Name 'HCM' -Script $hcmScript -Arguments (@('-From', $wfh[0], '-To', $wfh[-1], '--mode', 'submit', '--headless') + $entriesArgs)
                     $hf2 = Get-HcmFilerFindings -Output $script:FilerOutput
                     $filed += @($hf2.Filed | ForEach-Object { "HCM Telecommuting $_" })
                     $unverified += @($hf2.Unverified)
@@ -255,6 +260,18 @@ try {
         else { $failed += "XM week of $label (exit $code)" }
     }
 
+    # --- verify: read back what HCM, XM and Tempo now hold (never changes the run's result)
+    if (-not $WhatIf) {
+        try {
+            $presence = @{}
+            foreach ($s in @(& (Join-Path $here 'Get-DailySummary.ps1') -From $verifyFrom -To $lastDay -ConfigPath $ConfigPath)) { $presence[[string]$s.date] = [string]$s.status }
+            $seen = Get-VerifiedStatus -From $verifyFrom -To $lastDay -Workdays @($config.workdays) -EntriesPath $entriesPath `
+                -Overrides (Read-JsonMap -Path $overridesPath) -Presence $presence `
+                -XmNodeScript (Join-Path $here 'xm\file-xm.js') -TempoScript $tempoScript -Log { param($m) Write-RunLog $m }
+            Write-RunLog ("verified: HCM {0}, XM {1}, Tempo {2}" -f $(if ($seen.Hcm) { 'read' } else { 'unknown' }), $(if ($seen.Xm) { 'read' } else { 'unknown' }), $(if ($null -ne $seen.TempoHours) { 'read' } else { 'unknown' }))
+        } catch { Write-RunLog "verify failed: $($_.Exception.Message)"; $seen = $null }
+    }
+
     Save-AutoFileState -State $state -Path $statePath
 } catch {
     $failed += "orchestrator: $($_.Exception.Message)"
@@ -263,7 +280,7 @@ try {
     if (-not $WhatIf -and $state -and $lastDay) {
         # every run (incl. a no-op retry) resends the full status, so a failed 16:30 report is fixed by 17:30/19:00
         try {
-            $payload = Get-CloudStatusPayload -State $state -LastDay $lastDay -Pending @($pending) -Workdays @($config.workdays)
+            $payload = Get-CloudStatusPayload -State $state -LastDay $lastDay -Pending @($pending) -Workdays @($config.workdays) -Seen $seen
             [void](Send-CloudStatus -Config $config -Payload $payload -Log { param($m) Write-RunLog $m })
         } catch { Write-RunLog "cloud report failed: $($_.Exception.Message)" }
     }

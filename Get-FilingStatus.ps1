@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Shows what is actually filed in Infor HCM and XM for a date range, read directly from the two systems.
+  Shows what is actually filed in Infor HCM, XM and Tempo for a date range, read directly from the three systems.
 .DESCRIPTION
   Read-only. HCM: opens the calendar and reads every entry (Telecommuting, leave, holidays; not the approval status);
   nothing is filed because an empty overrides file is passed. XM: opens the new-timesheet screen and reads the
@@ -24,6 +24,8 @@ $ErrorActionPreference = 'Stop'
 $here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 if (-not $ConfigPath) { $ConfigPath = Join-Path $here 'config.json' }
 . (Join-Path $here 'Presence.Common.ps1')
+. (Join-Path $here 'AutoFile.Common.ps1')
+. (Join-Path $here 'AutoFile.Verify.ps1')
 
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $toDate = if ($To) { [datetime]::ParseExact($To, 'yyyy-MM-dd', $inv) } else { (Get-Date).Date }
@@ -60,21 +62,22 @@ function Invoke-Node([string]$Name, [string]$Script, [string[]]$NodeArgs) {
 
 $hcm = @{}
 $xmWeeks = @()
+$tempo = $null
 $hcmOk = $false
 $xmOk = $false
 try {
     [IO.File]::WriteAllText($emptyOverrides, '{}')
     Write-Host "Reading HCM calendar $fromIso .. $toIso ..."
     $r = Invoke-Node 'HCM' (Join-Path $here 'hcm\file-hcm.js') @('--overrides', $emptyOverrides, '--from', $fromIso, '--to', $toIso, '--entries-out', $entriesOut, '--headless')
-    if ($r.Code -eq 0 -and (Test-Path -LiteralPath $entriesOut)) {
-        $json = Get-Content -LiteralPath $entriesOut -Raw | ConvertFrom-Json
-        foreach ($p in $json.PSObject.Properties) { $hcm[$p.Name] = @($p.Value) }
-        $hcmOk = $true
+    if ($r.Code -eq 0) {
+        $m = Read-HcmEntries -Path $entriesOut
+        if ($null -ne $m) { $hcm = $m; $hcmOk = $true }
     }
     Write-Host 'Reading XM timesheet weeks ...'
-    $r = Invoke-Node 'XM' (Join-Path $here 'xm\file-xm.js') @('--list-weeks', '--headless', '--non-interactive')
-    $line = $r.Lines | Where-Object { $_ -like 'WEEKS *' } | Select-Object -Last 1
-    if ($r.Code -eq 0 -and $line) { $xmWeeks = @(($line.Substring(6) | ConvertFrom-Json) | ForEach-Object { $_ }); $xmOk = $true }   # 5.1 emits a JSON array as one object
+    $w = Get-XmWeekList -NodeScript (Join-Path $here 'xm\file-xm.js')
+    if ($null -ne $w) { $xmWeeks = @($w); $xmOk = $true }
+    Write-Host 'Reading Tempo hours ...'
+    $tempo = Get-TempoTotals -TempoScript (Join-Path $here 'tempo\run-tempo.ps1') -From $fromDate -To $toDate
 } finally {
     Remove-Item -LiteralPath $emptyOverrides, $entriesOut -ErrorAction SilentlyContinue
     if ($lock) { $lock.Dispose() }
@@ -88,7 +91,8 @@ for ($d = $fromDate; $d -le $toDate; $d = $d.AddDays(1)) {
     $hcmText = if (-not $hcmOk) { '(not read)' } elseif ($hcm.ContainsKey($iso) -and @($hcm[$iso]).Count) { @($hcm[$iso]) -join '; ' } else { '-' }
     $week = $xmWeeks | Where-Object { $_.start -le $iso -and $_.end -ge $iso } | Select-Object -First 1
     $xmText = if (-not $xmOk) { '(not read)' } elseif ($week) { "exists ($($week.label))" } else { 'NOT FOUND' }
-    $rows += [pscustomobject]@{ Date = "$dow $iso"; HCM = $hcmText; XM = $xmText }
+    $tempoText = if ($null -eq $tempo) { '(not read)' } elseif ($tempo.ContainsKey($iso)) { '{0:0.00}h' -f $tempo[$iso] } else { '0.00h' }
+    $rows += [pscustomobject]@{ Date = "$dow $iso"; HCM = $hcmText; XM = $xmText; Tempo = $tempoText }
 }
 $rows | Format-Table -AutoSize -Wrap
-Write-Host "HCM '-' = no entry on the calendar (an office day is normal; a WFH day means not filed). XM = the week's timesheet exists in XM."
+Write-Host "HCM '-' = no entry on the calendar (an office day is normal; a WFH day means not filed). XM = the week's timesheet exists in XM. Tempo = hours logged that day."
