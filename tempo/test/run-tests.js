@@ -165,7 +165,7 @@ const posts = api => api.calls.filter(c => c.method === 'POST');
   assert.match(r.log.error.message, /cannot be read/);
   assert.ok(!JSON.stringify(r.log).includes('tok"'), 'token value never in the log');
   const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'tempo.config.json'), 'utf8'));
-  assert.throws(() => validateConfig(shipped), /issueKey/);
+  validateConfig(shipped);
   assert.throws(() => validateConfig({ ...baseCfg, worklogs: [{ issueId: 1, hours: 7 }] }), /add up to 7/);
   validateConfig(baseCfg);
   r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--config', cfgFile], deps(fakeApi(), { env: { TEMPO_API_TOKEN: 'wrong' } }));
@@ -193,7 +193,26 @@ const posts = api => api.calls.filter(c => c.method === 'POST');
   assert.strictEqual(r.exitCode, EXIT.OK, 'account id looked up in Jira');
   console.log('PASS  --recent shows only your own worklogs');
 
-  // 10. helpers
+  // 10. leaveWorklog: holidays and leave days are topped up to 8h on the leave issue; skip/--skip days still get nothing
+  const leaveCfg = write('leavecfg.json', { ...baseCfg, leaveWorklog: { issueKey: 'HOL-9', issueId: 909, description: 'holiday' } });
+  api = fakeApi([wl('2026-10-22', 909, 3)]);
+  lines.length = 0;
+  r = await run(['--from', '2026-10-19', '--to', '2026-10-23', '--config', leaveCfg, '--overrides', overrides, '--holidays', holidays, '--leave', leave], deps(api));
+  assert.strictEqual(r.exitCode, EXIT.OK, JSON.stringify(r.log.error));
+  const leaveDay = d => posts(api).filter(c => c.body.startDate === d).map(c => `${c.body.issueId} ${c.body.timeSpentSeconds / 3600}h ${c.body.description}`);
+  assert.deepStrictEqual(leaveDay('2026-10-20'), ['909 8h holiday'], 'vacation override -> 8h leave issue');
+  assert.deepStrictEqual(leaveDay('2026-10-21'), ['909 8h holiday'], 'holiday -> 8h leave issue');
+  assert.deepStrictEqual(leaveDay('2026-10-22'), ['909 5h holiday'], 'HCM sick with 3h already -> 5h more');
+  assert.deepStrictEqual(leaveDay('2026-10-19'), ['101 2h experience', '202 6h Working on issue MNT-2'], 'worked day unchanged');
+  assert.deepStrictEqual(r.log.filed, ['2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23']);
+  assert.ok(lines.some(l => /^\[tempo\] 2026-10-21 Wed: filed 8\.00h \(HOL-9 8\.00h\), day total 8\.00h \(holiday \(holidays\.json\)\)$/.test(l)), 'leave line names the reason');
+  api = fakeApi();
+  r = await run(['--from', '2026-10-19', '--to', '2026-10-20', '--skip', '2026-10-19', '--config', leaveCfg, '--overrides', write('skipov.json', { '2026-10-20': 'skip' })], deps(api));
+  assert.strictEqual(posts(api).length, 0, 'skip override and --skip days get nothing');
+  assert.throws(() => validateConfig({ ...baseCfg, leaveWorklog: { description: 'x' } }), /leaveWorklog needs issueKey/);
+  console.log('PASS  leave/holiday days get 8h on leaveWorklog');
+
+  // 11. helpers
   assert.strictEqual(addTime('09:00:00', 2 * 3600 + 30 * 60), '11:30:00');
   assert.strictEqual(planDay([], [{ issueId: 1, hours: 8 }], 8 * 3600).action, 'create');
   assert.strictEqual(planDay([{ issueId: 1, seconds: 8 * 3600 }], [{ issueId: 1, hours: 8 }], 8 * 3600).action, 'done');

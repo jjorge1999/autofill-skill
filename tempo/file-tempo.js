@@ -9,7 +9,8 @@
  *
  * Worked day = Mon-Fri that is not a holiday (xm/holidays.json), not leave or skip in hcm/overrides.json,
  * not leave in the HCM leave export (--leave), not in --skip, and not in the future. WFH vs office does not matter.
- * Leave days get nothing in Tempo.
+ * Leave and holiday days are topped up to `dailyHours` on the `leaveWorklog` issue when it is configured,
+ * otherwise they get nothing. Days marked skip/none/ignore and --skip days always get nothing.
  *
  * The day's existing Tempo worklogs (on any issue) are read first, so a rerun never logs twice: a day already
  * at 8 h or more is left alone, and a day under 8 h gets only the missing hours, on the configured issues in
@@ -80,6 +81,9 @@ function validateConfig(cfg) {
   if (list.length && daily > 0 && Math.round(sum * 3600) !== Math.round(daily * 3600)) {
     problems.push(`worklogs hours add up to ${sum}, not dailyHours ${daily}`);
   }
+  if (cfg.leaveWorklog && !String(cfg.leaveWorklog.issueKey || '').trim() && !cfg.leaveWorklog.issueId) {
+    problems.push('leaveWorklog needs issueKey or issueId (or remove leaveWorklog to log nothing on leave days)');
+  }
   const ids = list.map(w => String(w.issueId || w.issueKey || '').trim().toUpperCase()).filter(Boolean);
   if (new Set(ids).size !== ids.length) problems.push('worklogs lists the same issue twice; merge the entries');
   if (problems.length) throw new TempoError('CONFIG', 'tempo.config.json is not ready:\n  ' + problems.join('\n  '));
@@ -112,11 +116,13 @@ function loadHolidays(file) {
 }
 
 /**
- * One entry per date in from..to: kind 'work' (log hours) or 'skip' with a reason.
- * Holidays, leave overrides and HCM leave beat everything; a wfh/office override does not hide HCM leave.
+ * One entry per date in from..to: kind 'work' (log hours), 'leave' (log hours on cfg.leaveWorklog) or 'skip',
+ * with a reason for leave/skip. Holidays, leave overrides and HCM leave beat everything; a wfh/office override
+ * does not hide HCM leave. Without cfg.leaveWorklog, leave and holiday days are skipped.
  */
 function classifyDays(from, to, src, cfg, today) {
   const weekend = cfg.weekendDays || [0, 6];
+  const leaveKind = cfg.leaveWorklog ? 'leave' : 'skip';
   const out = [];
   for (let d = from; iso(d) <= iso(to); d = addDays(d, 1)) {
     const date = iso(d);
@@ -124,10 +130,10 @@ function classifyDays(from, to, src, cfg, today) {
     const ov = src.overrides[date];
     if (weekend.includes(d.getDay())) out.push({ ...day, kind: 'skip', reason: 'weekend' });
     else if (date > today) out.push({ ...day, kind: 'skip', reason: 'future' });
-    else if (src.holidays.has(date)) out.push({ ...day, kind: 'skip', reason: 'holiday (holidays.json)' });
-    else if (ov && LEAVE.includes(ov)) out.push({ ...day, kind: 'skip', reason: `${ov} (overrides.json)` });
+    else if (src.holidays.has(date)) out.push({ ...day, kind: leaveKind, reason: 'holiday (holidays.json)' });
+    else if (ov && LEAVE.includes(ov)) out.push({ ...day, kind: leaveKind, reason: `${ov} (overrides.json)` });
     else if (ov && SKIP.includes(ov)) out.push({ ...day, kind: 'skip', reason: `${ov} (overrides.json)` });
-    else if (src.leave[date]) out.push({ ...day, kind: 'skip', reason: `${src.leave[date]} (HCM)` });
+    else if (src.leave[date]) out.push({ ...day, kind: leaveKind, reason: `${src.leave[date]} (HCM)` });
     else if (src.skip.has(date)) out.push({ ...day, kind: 'skip', reason: 'unexplained HCM entry (--skip)' });
     else if (ov && !WORK.includes(ov)) throw new TempoError('CONFIG', `overrides.json: '${date}' has unknown value '${ov}'`);
     else out.push({ ...day, kind: 'work' });
@@ -174,6 +180,13 @@ async function request(fetchImpl, method, url, { auth, body, retries = 3 } = {})
 
 /** Fills in issueId (from issueKey) and authorAccountId through the Jira REST API when the config leaves them out. */
 async function resolveIds(cfg, env, fetchImpl, step) {
+  // the leave issue (if any) is resolved with the others and returned separately
+  const all = cfg.leaveWorklog ? [...cfg.worklogs, cfg.leaveWorklog] : cfg.worklogs;
+  const r = await resolveList({ ...cfg, worklogs: all }, env, fetchImpl, step);
+  if (!cfg.leaveWorklog) return r;
+  return { accountId: r.accountId, worklogs: r.worklogs.slice(0, -1), leaveWorklog: r.worklogs[r.worklogs.length - 1] };
+}
+async function resolveList(cfg, env, fetchImpl, step) {
   const needIssue = cfg.worklogs.some(w => !w.issueId);
   const needAccount = !cfg.authorAccountId;
   if (!needIssue && !needAccount) return { accountId: cfg.authorAccountId, worklogs: cfg.worklogs.map(w => ({ ...w, issueId: Number(w.issueId) })) };
@@ -333,21 +346,25 @@ async function run(argv, deps = {}) {
     if (!opts.leave) warn('No --leave file: HCM leave is not known, only overrides.json / holidays.json leave is skipped.');
     const days = classifyDays(from, to, src, cfg, today);
     log.days = days;
-    const work = days.filter(d => d.kind === 'work');
-    step(`${iso(from)}..${iso(to)}: ${days.filter(d => d.reason !== 'weekend').map(d => `${d.day} ${d.date}=${d.kind === 'work' ? 'work' : d.reason}`).join(', ') || 'weekend only'}`);
-    if (!work.length) { step('no worked days in range; nothing to log'); log.result = 'nothing-to-do'; return { exitCode: EXIT.OK, log }; }
+    const work = days.filter(d => d.kind === 'work' || d.kind === 'leave');
+    step(`${iso(from)}..${iso(to)}: ${days.filter(d => d.reason !== 'weekend').map(d => `${d.day} ${d.date}=${d.kind === 'work' ? 'work' : d.kind === 'leave' ? `${d.reason}, leave issue` : d.reason}`).join(', ') || 'weekend only'}`);
+    if (!work.length) { step('no days to log in range; nothing to log'); log.result = 'nothing-to-do'; return { exitCode: EXIT.OK, log }; }
 
     const token = readToken(cfg, env);
     if (typeof fetchImpl !== 'function') throw new TempoError('ERROR', 'fetch is not available; Node 18+ is needed');
     const base = String(cfg.apiBaseUrl || 'https://api.tempo.io/4').replace(/\/+$/, '');
     const auth = `Bearer ${token}`;
 
-    const { accountId, worklogs } = await resolveIds(cfg, env, fetchImpl, step);
+    const ids = await resolveIds(cfg, env, fetchImpl, step);
+    const accountId = ids.accountId;
+    const leaveList = ids.leaveWorklog ? [{ ...ids.leaveWorklog, hours: cfg.dailyHours }] : [];
     const existing = await fetchWorklogs(fetchImpl, base, auth, accountId, work[0].date, work[work.length - 1].date);
 
     const daily = Math.round(cfg.dailyHours * 3600);
+    const listFor = d => (d.kind === 'leave' ? leaveList : ids.worklogs);
     const filed = [];
     for (const d of work) {
+      const worklogs = listFor(d);
       const plan = planDay(existing.filter(e => e.date === d.date), worklogs, daily);
       const entry = log.days.find(x => x.date === d.date);
       entry.plan = plan.action;
@@ -376,13 +393,13 @@ async function run(argv, deps = {}) {
       }
       if (opts.dryRun) { step(`  ${d.date} ${d.day}: would log ${created.join(', ')}`); continue; }
       filed.push(d.date);
-      out(`[tempo] ${d.date} ${d.day}: filed ${fmtH(daily - plan.total)}h (${created.join(', ')}), day total ${fmtH(daily)}h`);
+      out(`[tempo] ${d.date} ${d.day}: filed ${fmtH(daily - plan.total)}h (${created.join(', ')}), day total ${fmtH(daily)}h${d.kind === 'leave' ? ` (${d.reason})` : ''}`);
     }
 
     // re-read what Tempo now holds: every filed day must reach at least dailyHours
     if (filed.length) {
       const after = await fetchWorklogs(fetchImpl, base, auth, accountId, filed[0], filed[filed.length - 1]);
-      const bad = filed.filter(date => planDay(after.filter(e => e.date === date), worklogs, daily).action !== 'done');
+      const bad = filed.filter(date => planDay(after.filter(e => e.date === date), listFor(work.find(w => w.date === date)), daily).action !== 'done');
       if (bad.length) throw new TempoError('VERIFY', `After posting, Tempo shows less than ${cfg.dailyHours}h on ${bad.join(', ')}; check them in Tempo.`);
       step(`verified ${filed.length} day(s) at ${cfg.dailyHours}h or more in Tempo`);
     }

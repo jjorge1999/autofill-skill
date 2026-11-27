@@ -210,7 +210,7 @@ try {
         $state.hcmCoveredThrough = ConvertTo-IsoDate (Get-CoveredThrough -Range $range -Pending (@($pending) + $unverified))
     }
 
-    # --- Tempo: 8h per worked weekday (leave/holiday days get nothing; unanswered unknown days count as worked, as for XM)
+    # --- Tempo: at least 8h per weekday (leave/holiday days on tempo.config.json leaveWorklog; unanswered unknown days count as worked, as for XM)
     if ($tempoRange) {
         if (-not $leaveKnown) { $failed += 'Tempo (HCM leave not read)' }
         else {
