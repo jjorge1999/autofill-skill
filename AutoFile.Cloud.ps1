@@ -8,7 +8,8 @@ function Get-CloudStatusPayload {
         [Parameter(Mandatory = $true)][datetime]$LastDay,
         [string[]]$Pending = @(),
         [string[]]$Workdays = @('Mon', 'Tue', 'Wed', 'Thu', 'Fri'),
-        [int]$DaysBack = 21   # covers the 14 workdays the status page shows
+        [int]$DaysBack = 21,   # covers the 14 workdays the status page shows
+        [hashtable]$Seen = $null   # verified status from AutoFile.Verify.ps1 (Hcm / Xm / TempoHours maps, each $null when unreadable)
     )
     $hcmCovered = ConvertFrom-IsoDate $State.hcmCoveredThrough
     $tempoCovered = ConvertFrom-IsoDate $State.tempoCoveredThrough
@@ -24,7 +25,14 @@ function Get-CloudStatusPayload {
                elseif ($firstPending.Count -and [string]::CompareOrdinal($iso, [string]$firstPending[0]) -ge 0) { 'pending' }
                else { 'failed' }
         $tempo = if ($d -le $tempoCovered) { 'done' } else { 'failed' }
-        $days += [ordered]@{ date = $iso; hcm = $hcm; tempo = $tempo }
+        $day = [ordered]@{ date = $iso; hcm = $hcm; tempo = $tempo }
+        if ($Seen) {
+            $day.hcm_seen = if ($Seen.Hcm -and $Seen.Hcm.ContainsKey($iso)) { [string]$Seen.Hcm[$iso] } else { 'unknown' }
+            $day.tempo_hours = if ($null -eq $Seen.TempoHours) { $null }
+                               elseif ($Seen.TempoHours.ContainsKey($iso)) { [math]::Round([double]$Seen.TempoHours[$iso], 2) }
+                               else { 0 }
+        }
+        $days += $day
     }
     $weeks = @()
     $done = @($State.xmWeeksDone)
@@ -36,7 +44,9 @@ function Get-CloudStatusPayload {
         $w = $thisSun.AddDays(-7 * $i)
         if ($w -lt $firstSun) { continue }
         $iso = ConvertTo-IsoDate $w
-        $weeks += [ordered]@{ week_start = $iso; xm = $(if ($done -contains $iso) { 'done' } else { 'failed' }) }
+        $wk = [ordered]@{ week_start = $iso; xm = $(if ($done -contains $iso) { 'done' } else { 'failed' }) }
+        if ($Seen) { $wk.xm_seen = if ($Seen.Xm -and $Seen.Xm.ContainsKey($iso)) { [string]$Seen.Xm[$iso] } else { 'unknown' } }
+        $weeks += $wk
     }
     return [ordered]@{ days = $days; weeks = $weeks }
 }
