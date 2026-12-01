@@ -25,8 +25,11 @@ $out = & (Join-Path $root 'tempo\run-tempo.ps1') -From 2020-01-04 -To 2020-01-05
 Remove-Item -LiteralPath $tempoCfg
 Assert-True ($out -match '2020-01-04\.\.2020-01-05: weekend only') 'tempo -From/-To reach node' $out
 Assert-True ($LASTEXITCODE -eq 0) 'tempo exit 0' "got $LASTEXITCODE"
-# the shipped config has no issue keys yet: exit 3 (not set up), not a crash
-$out = & (Join-Path $root 'tempo\run-tempo.ps1') -From 2020-01-06 -To 2020-01-06 --dry-run *>&1 | Out-String
+# a config with no issue key or id: exit 3 (not set up), not a crash
+$tempoCfg = Join-Path ([IO.Path]::GetTempPath()) ("tempo-wrapper-{0}.json" -f [guid]::NewGuid())
+Set-Content -LiteralPath $tempoCfg -Encoding ASCII -Value '{"dailyHours":8,"startTime":"09:00","authorAccountId":"a","worklogs":[{"issueKey":"","hours":8}],"paths":{"logDir":"logs"}}'
+$out = & (Join-Path $root 'tempo\run-tempo.ps1') -From 2020-01-06 -To 2020-01-06 --config $tempoCfg --dry-run *>&1 | Out-String
+Remove-Item -LiteralPath $tempoCfg
 Assert-True ($LASTEXITCODE -eq 3 -and $out -match 'not ready') 'tempo exit 3 when not configured' "got $LASTEXITCODE $out"
 
 if ($script:failures) { Write-Host "$script:failures failure(s)" -ForegroundColor Red; exit 1 }
