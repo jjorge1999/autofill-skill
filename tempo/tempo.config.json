@@ -6,10 +6,34 @@
   "startTime": "09:00",
   "defaultDescription": "",
   "worklogs": [
-    { "issueKey": "", "issueId": 7580678, "hours": 8, "description": "" }
+    {
+      "issueKey": "",
+      "issueId": 7580678,
+      "hours": 8,
+      "description": "",
+      "attributes": [
+        {
+          "key": "_TaskType_",
+          "value": "bbf21c31-628b-4f8b-8231-89cda285050f"
+        }
+      ]
+    }
   ],
-  "leaveWorklog": { "issueKey": "", "issueId": 9520080, "description": "holiday" },
-  "weekendDays": [0, 6],
+  "leaveWorklog": {
+    "issueKey": "",
+    "issueId": 9520080,
+    "description": "holiday",
+    "attributes": [
+      {
+        "key": "_TaskType_",
+        "value": "41c83260-48b5-43b7-8c5d-6073d760ec9e"
+      }
+    ]
+  },
+  "weekendDays": [
+    0,
+    6
+  ],
   "paths": {
     "overrides": "../hcm/overrides.json",
     "holidays": "../xm/holidays.json",
