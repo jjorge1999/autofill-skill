@@ -9,7 +9,7 @@ function Get-CloudStatusPayload {
         [string[]]$Pending = @(),
         [string[]]$Workdays = @('Mon', 'Tue', 'Wed', 'Thu', 'Fri'),
         [int]$DaysBack = 21,   # covers the 14 workdays the status page shows
-        [hashtable]$Seen = $null   # verified status from AutoFile.Verify.ps1 (Hcm / Xm / TempoHours maps, each $null when unreadable)
+        [hashtable]$Seen = $null   # verified status from AutoFile.Verify.ps1 (Hcm / Xm / TempoHours maps, each $null when unreadable; a missing key = not sent)
     )
     $hcmCovered = ConvertFrom-IsoDate $State.hcmCoveredThrough
     $tempoCovered = ConvertFrom-IsoDate $State.tempoCoveredThrough
@@ -27,7 +27,8 @@ function Get-CloudStatusPayload {
         $tempo = if ($d -le $tempoCovered) { 'done' } else { 'failed' }
         $day = [ordered]@{ date = $iso; hcm = $hcm; tempo = $tempo }
         if ($Seen) {
-            $day.hcm_seen = if ($Seen.Hcm -and $Seen.Hcm.ContainsKey($iso)) { [string]$Seen.Hcm[$iso] } else { 'unknown' }
+            # a part left out of -Seen (e.g. a Tempo-only refresh) is not sent, so the Worker keeps its stored reading
+            if ($Seen.ContainsKey('Hcm')) { $day.hcm_seen = if ($Seen.Hcm -and $Seen.Hcm.ContainsKey($iso)) { [string]$Seen.Hcm[$iso] } else { 'unknown' } }
             $hours = if ($null -eq $Seen.TempoHours) { $null }
                      elseif ($Seen.TempoHours.ContainsKey($iso)) { [math]::Round([double]$Seen.TempoHours[$iso], 2) }
                      else { 0 }
@@ -48,7 +49,7 @@ function Get-CloudStatusPayload {
         if ($w -lt $firstSun) { continue }
         $iso = ConvertTo-IsoDate $w
         $wk = [ordered]@{ week_start = $iso; xm = $(if ($done -contains $iso) { 'done' } else { 'failed' }) }
-        if ($Seen) { $wk.xm_seen = if ($Seen.Xm -and $Seen.Xm.ContainsKey($iso)) { [string]$Seen.Xm[$iso] } else { 'unknown' } }
+        if ($Seen -and $Seen.ContainsKey('Xm')) { $wk.xm_seen = if ($Seen.Xm -and $Seen.Xm.ContainsKey($iso)) { [string]$Seen.Xm[$iso] } else { 'unknown' } }
         $weeks += $wk
     }
     return [ordered]@{ days = $days; weeks = $weeks }

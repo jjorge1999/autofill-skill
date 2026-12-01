@@ -57,6 +57,18 @@ function Write-RunLog([string]$Message) {
     if (-not $WhatIf) { Add-Content -LiteralPath $runLogPath -Value $line -Encoding UTF8 }
 }
 
+function Get-TempoOnlySeen {
+    # Runs that file nothing still re-read Tempo, so hours added by hand reach the status page the same evening.
+    # One read-only Tempo API call; HCM and XM are left out of -Seen, so the page keeps their stored readings.
+    if ($WhatIf) { return $null }
+    try {
+        $hours = Get-TempoTotals -TempoScript $tempoScript -From $lastDay.AddDays(-20) -To $lastDay
+        if ($null -eq $hours) { Write-RunLog 'verify Tempo failed: totals could not be read'; return $null }
+        Write-RunLog 'verified: Tempo read'
+        return @{ TempoHours = $hours }
+    } catch { Write-RunLog "verify Tempo failed: $($_.Exception.Message)"; return $null }
+}
+
 $script:FilerOutput = @()
 function Invoke-Filer {
     # Runs a wrapper; on exit 5 (sign-in needed) notifies, reruns it visibly (5-minute login wait) and returns that code.
@@ -131,12 +143,14 @@ try {
         # HCM and XM are done; Tempo alone does not justify a retry (its problems are reported by the file_time run)
         Write-RunLog 'Retry: HCM and XM already done; nothing to retry.'
         $attention = @()
+        $seen = Get-TempoOnlySeen
         if (-not $WhatIf -and $skippedWeeks.Count) { Save-AutoFileState -State $state -Path $statePath }
         return
     }
     if ($Retry) { Write-RunLog 'Retry: HCM or XM still due; running again.' }
     if (-not $range -and -not $tempoRange -and -not $xmWeeks.Count) {
         Write-RunLog 'Nothing due.'
+        $seen = Get-TempoOnlySeen
         if (-not $WhatIf -and $skippedWeeks.Count) { Save-AutoFileState -State $state -Path $statePath }
         return
     }

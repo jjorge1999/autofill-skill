@@ -62,6 +62,11 @@ Assert-Equal $true ($null -eq (@($p.days)[0]).tempo_hours) 'Tempo not read = nul
 Assert-Equal 'unknown' (@($p.weeks)[0]).xm_seen 'XM not read = unknown'
 $p = Get-CloudStatusPayload -State (St) -LastDay (ConvertFrom-IsoDate '2026-11-27')
 Assert-Equal $false ((@($p.days)[0]).Contains('hcm_seen')) 'no -Seen = no fields'
+$p = Get-CloudStatusPayload -State (St) -LastDay (ConvertFrom-IsoDate '2026-11-27') -Seen @{ TempoHours = @{ '2026-11-27' = 8 } }
+$d27 = @($p.days | Where-Object { $_.date -eq '2026-11-27' })[0]
+Assert-Equal 8 $d27.tempo_hours 'Tempo-only reading: hours sent (manual Tempo entries count)'
+Assert-Equal $false $d27.Contains('hcm_seen') 'Tempo-only reading: no hcm_seen, so the stored HCM reading is kept'
+Assert-Equal $false (@($p.weeks)[0]).Contains('xm_seen') 'Tempo-only reading: no xm_seen, so the stored XM reading is kept'
 $json = ConvertTo-Json -InputObject (Get-CloudStatusPayload -State (St) -LastDay (ConvertFrom-IsoDate '2026-11-27') -Seen $seen) -Depth 5 -Compress
 Assert-Equal $true ($json -match '"tempo_hours":8.25') 'serialises as a number'
 
