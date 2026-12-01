@@ -331,7 +331,7 @@ async function run(argv, hooks = {}) {
     const opts = parseArgs(argv);
     log.options = opts;
     if (opts.help) {
-      console.log('Usage: node file-xm.js --summary <file> [--week yyyy-MM-dd] [--mode draft|submit] [--dry-run] [--headless] [--assume-unknown-workday] [--force-edit] [--non-interactive] [--leave <file>]\n       node file-xm.js --check-login --headless   (sign-in check only: opens XM, touches no timesheet)\n       node file-xm.js --list-weeks --headless   (read-only: prints the existing timesheet weeks as a WEEKS {json} line)');
+      console.log('Usage: node file-xm.js --summary <file> [--week yyyy-MM-dd] [--mode draft|submit] [--dry-run] [--headless] [--assume-unknown-workday] [--force-edit] [--non-interactive] [--leave <file>]\n       node file-xm.js --check-login --headless   (sign-in check only: opens XM, touches no timesheet)\n       node file-xm.js --list-weeks --headless   (read-only: reads the existing timesheet weeks from the XM Inbox, never opens a new timesheet; prints a WEEKS {json} line)');
       log.result = 'help';
       return { exitCode: EXIT.OK, log };
     }
@@ -443,6 +443,37 @@ async function run(argv, hooks = {}) {
       await sleep(T.pollMs);
     }
     step('logged in');
+    // --list-weeks: read-only. Reads the week titles ("Nov 22, 2026 - Nov 28, 2026") from the Inbox
+    // "My Documents" list on the XM home page. It must NOT click "Create a New...": opening the new
+    // Timesheet screen creates an empty "TS Create" document in XM every time.
+    if (opts.listWeeks) {
+      let home = null;
+      for (const until = Date.now() + T.headerMs; !home && Date.now() < until; await sleep(T.pollMs)) {
+        home = await findFrame(page, 'text=/Create a New/i');
+      }
+      if (!home) {
+        if (await findFrame(page, S.loginForm)) throw new XmError('LOGIN_NEEDED', 'Infor sign-in needed: XM showed the login page.');
+        throw new XmError('NAV', 'XM home page did not appear after sign-in.');
+      }
+      const periodRe = /[A-Za-z]{3}[a-z]*\.?\s+\d{1,2},\s*\d{4}\s*-\s*[A-Za-z]{3}[a-z]*\.?\s+\d{1,2},\s*\d{4}|\d{1,2}-[A-Za-z]{3}-\d{4}\s*-\s*\d{1,2}-[A-Za-z]{3}-\d{4}/g;
+      let weeks = [];
+      for (const until = Date.now() + T.headerMs; Date.now() < until; await sleep(T.pollMs)) {
+        const seen = new Map();
+        for (const f of page.frames()) {
+          for (const label of (await frameText(f)).match(periodRe) || []) {
+            const per = parsePeriod(label);
+            if (per && !seen.has(iso(per.start))) seen.set(iso(per.start), { start: iso(per.start), end: iso(per.end), label: label.trim() });
+          }
+        }
+        weeks = [...seen.values()].sort((a, b) => a.start.localeCompare(b.start));
+        if (weeks.length) break;
+      }
+      if (!weeks.length) { await shot('no-weeks'); throw new XmError('NAV', 'No timesheet weeks found in the XM Inbox list.'); }
+      log.weeks = weeks;
+      console.log('WEEKS ' + JSON.stringify(weeks));
+      log.result = 'weeks-listed';
+      return { exitCode: EXIT.OK, log };
+    }
     if (opts.checkLogin) {
       // the loop above can pass on the portal URL before an expired session redirects to sign-in,
       // so only report OK once XM itself is on screen (home page or Document Header)
@@ -487,18 +518,6 @@ async function run(argv, hooks = {}) {
       if (!frame) throw new XmError('NAV', "Still no 'Document Header' screen visible.");
     }
     step('Document Header screen found');
-
-    // --list-weeks: read-only. The Timesheet dropdown lists every timesheet that exists in XM; nothing is typed or saved.
-    if (opts.listWeeks) {
-      const sel = await mustResolve(frame, S.timesheetSelect, 'Timesheet select', { state: 'attached' });
-      const labels = await sel.evaluate(s => Array.from(s.options).map(o => (o.textContent || '').trim()).filter(Boolean));
-      const weeks = labels.map(l => ({ label: l, p: parsePeriod(l) })).filter(o => o.p)
-        .map(o => ({ start: iso(o.p.start), end: iso(o.p.end), label: o.label }));
-      log.weeks = weeks;
-      console.log('WEEKS ' + JSON.stringify(weeks));
-      log.result = 'weeks-listed';
-      return { exitCode: EXIT.OK, log };
-    }
 
     // 5. header
     const headerDate = formatDate(week.start, cfg.dateFormat);
