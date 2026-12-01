@@ -241,6 +241,20 @@ async function savedRequests(profile) {
       { '2026-08-31': 'holiday', '2026-09-10': 'vacation', '2026-09-15': 'sick' });
   });
 
+  console.log('\nScenario 5b: unknown days that HCM shows as holiday/leave need no input');
+  const r5b = run('leaveunknown', ['--from', '2026-08-31', '--to', '2026-09-15', '--leave-out', path.join(tmp, 'leave5b.json')], [
+    { date: '2026-08-31', status: 'unknown' },  // holiday in the calendar
+    { date: '2026-09-04', status: 'unknown' },  // nothing in the calendar
+    { date: '2026-09-15', status: 'unknown' },  // sick leave in the calendar
+  ]);
+  check('holiday/leave unknown days are skipped, only the rest need input', () => {
+    assert.strictEqual(r5b.byDate['2026-08-31'].result, 'skipped-holiday');
+    assert.strictEqual(r5b.byDate['2026-09-15'].result, 'skipped-leave');
+    assert.strictEqual(r5b.byDate['2026-09-04'].result, 'needs-input');
+    assert.deepStrictEqual(r5b.log.unknownDays, ['2026-09-04']);
+    assert.match(r5b.stdout, /unknown days need your input: 2026-09-04\n/);
+  });
+
   // ---------------------------------------------------------------- headless sign-in needed
   console.log('\nScenario 6: headless run on the login page');
   const t6 = Date.now();

@@ -864,6 +864,13 @@ async function main() {
           log(`Leave ${args.from}..${args.to}: ${Object.keys(leave).length ? Object.entries(leave).map(([d, k]) => `${d}=${k}`).join(', ') : 'none'}`);
           // entries that are neither Telecommuting nor a recognised leave: the orchestrator asks the user to check them
           for (const u of unrecognised) log(`UNRECOGNISED ${u.date}: ${u.text}`);
+          // days were sorted before the calendar was read: an unknown day that HCM shows as holiday/leave needs no input
+          for (const r of results) {
+            if (r.result !== 'needs-input' || !leave[r.date]) continue;
+            r.result = leave[r.date] === 'holiday' ? 'skipped-holiday' : 'skipped-leave';
+            r.detail = `HCM shows ${leave[r.date]}`;
+            unknown.splice(unknown.indexOf(r.date), 1);
+          }
         }
         const state = { strategy: null };
         for (const job of jobs) {
