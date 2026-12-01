@@ -1,8 +1,33 @@
 {
-  "office_ssids": ["OFFICE-WIFI-NAME"],
-  "office_gateway_macs": [],
-  "wired_office_dns_suffixes": [],
-  "check_times": ["10:00", "13:00", "16:00"],
-  "workdays": ["Mon", "Tue", "Wed", "Thu", "Fri"],
-  "log_path": "%LOCALAPPDATA%\\InforAutofill\\presence.csv"
+    "office_ssids":  [
+                         "infor.business"
+                     ],
+    "office_gateway_macs":  [
+                                "CC-79-D7-94-75-EC"
+                            ],
+    "wired_office_dns_suffixes":  [
+
+                                  ],
+    "check_times":  [
+                        "10:00",
+                        "13:00",
+                        "16:00"
+                    ],
+    "file_time":  "16:30",
+    "retry_times":  [
+                        "17:30",
+                        "19:00"
+                    ],
+    "login_check_time":  "10:05",
+    "cloud":  {
+                  "url":  "https://inforautofill-status.jokeko1515.workers.dev"
+              },
+    "workdays":  [
+                     "Mon",
+                     "Tue",
+                     "Wed",
+                     "Thu",
+                     "Fri"
+                 ],
+    "log_path":  "%LOCALAPPDATA%\\InforAutofill\\presence.csv"
 }

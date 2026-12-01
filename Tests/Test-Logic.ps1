@@ -65,7 +65,7 @@ try {
     Assert-Equal 'unknown' $s[2].status 'Wed no readings -> unknown'
     Assert-Equal 'unknown' $s[3].status 'Thu offline only -> unknown'
     Assert-Equal 'unknown' $s[4].status 'Fri unknown'
-    $j = @(Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json)
+    $j = @((Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json) | ForEach-Object { $_ })   # 5.1 emits a JSON array as one object
     Assert-Equal 5 $j.Count 'json array length'
     Assert-Equal '2025-06-03' $j[1].date 'json date'
 } finally {

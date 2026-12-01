@@ -9,11 +9,15 @@
 [CmdletBinding()]
 param(
     [switch]$Show,
-    [string]$ConfigPath = (Join-Path $PSScriptRoot 'config.json')
+    [string]$ConfigPath
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'Presence.Common.ps1')
+# $PSScriptRoot is empty when Windows PowerShell 5.1 runs -File from Task Scheduler (redirected stdin),
+# so it must not be used in the param block: the 10:00/13:00/16:00 checks crashed there and logged nothing.
+$here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+if (-not $ConfigPath) { $ConfigPath = Join-Path $here 'config.json' }
+. (Join-Path $here 'Presence.Common.ps1')
 
 $config = Get-InforConfig -Path $ConfigPath
 $net = Get-NetworkSnapshot

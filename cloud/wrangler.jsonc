@@ -1,0 +1,23 @@
+{
+  "name": "inforautofill-status",
+  "main": "src/index.js",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  // no second, unprotected *.workers.dev preview hostname
+  "preview_urls": false,
+  "triggers": { "crons": ["30 11 * * MON-SAT"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "inforautofill-status",
+      "database_id": "6d6734ac-75b0-44e7-b36e-6a4c52e44945",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Cloudflare Access app "inforautofill-status - Cloudflare Workers"; empty values = every request is refused (fail closed)
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "photobooth-9xt-pages.cloudflareaccess.com",
+    "ACCESS_AUD": "c839c69c3c76a091a8d0e08919d7732eed7591fcd501ade717e82fe116c4b856",
+    "PAGE_URL": "https://inforautofill-status.jokeko1515.workers.dev/"
+  }
+}
