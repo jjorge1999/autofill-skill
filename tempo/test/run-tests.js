@@ -146,11 +146,16 @@ const posts = api => api.calls.filter(c => c.method === 'POST');
   // 7. issue ids and accountId looked up in Jira when missing
   const lookupCfg = write('lookup.json', { ...baseCfg, authorAccountId: '', worklogs: baseCfg.worklogs.map(w => ({ ...w, issueId: null })) });
   api = fakeApi();
-  r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--config', lookupCfg], deps(api, { lookupCategories: undefined, env: { ...env, JIRA_EMAIL: 'me@x', JIRA_API_TOKEN: 'j' } }));
+  r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--config', lookupCfg], deps(api, { lookupCategories: undefined, twgLookup: async () => null, env: { ...env, JIRA_EMAIL: 'me@x', JIRA_API_TOKEN: 'j' } }));
   assert.strictEqual(r.exitCode, EXIT.OK, JSON.stringify(r.log.error));
   assert.deepStrictEqual(posts(api).map(c => c.body.issueId), [101, 202]);
   assert.strictEqual(r.log.categoryChecked, true, 'category read through Jira REST');
   assert.ok(api.calls.some(c => c.path === '/rest/api/3/issue/101' && c.query.fields === 'customfield_14184'));
+  // twg answers first: the Jira REST API is not asked even with Jira credentials set
+  api = fakeApi();
+  r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--config', cfgFile], deps(api, { lookupCategories: undefined, twgLookup: fakeCategories, env: { ...env, JIRA_EMAIL: 'me@x', JIRA_API_TOKEN: 'j' } }));
+  assert.strictEqual(r.log.categoryChecked, true);
+  assert.ok(!api.calls.some(c => c.path.startsWith('/rest/api/3/issue/')), 'twg used, Jira REST not called');
   r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--config', lookupCfg], deps(fakeApi()));
   assert.strictEqual(r.exitCode, EXIT.CONFIG, 'missing ids without Jira creds = not configured');
   console.log('PASS  Jira lookup of issue ids / accountId');

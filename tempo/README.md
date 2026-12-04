@@ -56,8 +56,8 @@ Before anything is posted (dry runs included), each issue the run would log to i
 
 - empty, or different from the config (case ignored) -> the run stops with exit 1 and nothing is posted;
   fix the field on the issue in Jira, or point the config at an issue with the right category;
-- read through the Jira REST API when `JIRA_EMAIL` + `JIRA_API_TOKEN` are set, otherwise through the signed-in
-  `twg` CLI (`twgPath` / `twgSite` in the config override where it is found and which site it asks);
+- read through the signed-in `twg` CLI (`twgPath` / `twgSite` in the config override where it is found and which
+  site it asks); only when twg cannot answer, through the Jira REST API if `JIRA_EMAIL` + `JIRA_API_TOKEN` are set;
 - if neither can read it, the run goes on with a warning (`categoryChecked: false` in the run log).
 
 Current: MUA-19266 (work days) = Platform Modernization, ITT-1 (leave/holidays) = Administrative.

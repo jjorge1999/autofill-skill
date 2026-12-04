@@ -19,8 +19,8 @@
  * Product Investment Category: every configured issue (worklogs and leaveWorklog) names the category it must carry
  * in `productInvestmentCategory`. Before anything is posted, each issue's Jira field (categoryFieldId, default
  * customfield_14184) is read: an empty or different value stops the run with nothing posted. It is read through
- * the Jira REST API when JIRA_EMAIL + JIRA_API_TOKEN are set, otherwise through the `twg` CLI; when neither can
- * read it the run goes on with a warning.
+ * the signed-in `twg` CLI, falling back to the Jira REST API when twg cannot answer and JIRA_EMAIL + JIRA_API_TOKEN
+ * are set; when neither can read it the run goes on with a warning.
  *
  * Secrets are never in tempo.config.json or arguments:
  *   Tempo token                  TEMPO_API_TOKEN, else the file named by tokenFile (Tempo > Settings > API integration)
@@ -275,9 +275,13 @@ async function checkCategories(entries, cfg, env, fetchImpl, deps, step, warn) {
   const ids = [...new Set(entries.map(w => w.issueId))];
   let actual = null;
   try {
+    // twg first (its own sign-in); the Jira REST API only when twg cannot answer and Jira credentials are set
     if (deps.lookupCategories) actual = await deps.lookupCategories(ids, field);
-    else if (env.JIRA_EMAIL && env.JIRA_API_TOKEN) actual = await categoriesFromJira(ids, field, cfg, env, fetchImpl);
-    else actual = await categoriesFromTwg(ids, field, cfg, env);
+    else actual = await (deps.twgLookup || categoriesFromTwg)(ids, field, cfg, env);
+    if (!actual && !deps.lookupCategories && env.JIRA_EMAIL && env.JIRA_API_TOKEN) {
+      step('twg could not read the Product Investment Category; using the Jira REST API');
+      actual = await categoriesFromJira(ids, field, cfg, env, fetchImpl);
+    }
   } catch (e) {
     warn(`Product Investment Category could not be read (${e.message}); filing without the check`);
     return false;
