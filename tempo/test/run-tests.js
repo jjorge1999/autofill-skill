@@ -10,6 +10,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tempo-test-'));
 const write = (name, data) => { const f = path.join(tmp, name); fs.writeFileSync(f, JSON.stringify(data, null, 2)); return f; };
 
 const ME = 'acc-me';
+// the Product Investment Category each fake issue carries in Jira
+const CATEGORIES = { 101: 'Innovation', 202: 'Maintenance', 909: 'Administrative' };
+const KEYS = { 101: 'EXP-1', 202: 'MNT-2', 909: 'HOL-9' };
+const fakeCategories = async ids => Object.fromEntries(ids.map(id => [id, { key: KEYS[id], value: CATEGORIES[id] || '' }]));
 const baseCfg = {
   apiBaseUrl: 'https://api.tempo.test/4',
   jiraBaseUrl: 'https://jira.test',
@@ -17,8 +21,8 @@ const baseCfg = {
   dailyHours: 8,
   startTime: '09:00',
   worklogs: [
-    { issueKey: 'EXP-1', issueId: 101, hours: 2, description: 'experience' },
-    { issueKey: 'MNT-2', issueId: 202, hours: 6 },
+    { issueKey: 'EXP-1', issueId: 101, hours: 2, description: 'experience', productInvestmentCategory: 'Innovation' },
+    { issueKey: 'MNT-2', issueId: 202, hours: 6, productInvestmentCategory: 'Maintenance' },
   ],
   weekendDays: [0, 6],
   paths: { logDir: path.join(tmp, 'logs') },
@@ -37,7 +41,11 @@ function fakeApi(store = []) {
       if (!init.headers.Authorization.startsWith('Basic ')) return reply(401, {});
       if (u.pathname === '/rest/api/3/myself') return reply(200, { accountId: ME });
       const m = /^\/rest\/api\/3\/issue\/([^/]+)$/.exec(u.pathname);
-      if (m) return reply(200, { id: { 'EXP-1': '101', 'MNT-2': '202' }[decodeURIComponent(m[1])], fields: { summary: 's' } });
+      if (m) {
+        const k = decodeURIComponent(m[1]);
+        const id = { 'EXP-1': '101', 'MNT-2': '202' }[k] || k;
+        return reply(200, { id, key: KEYS[id], fields: { summary: 's', customfield_14184: CATEGORIES[id] ? { value: CATEGORIES[id], id: '1' } : null } });
+      }
       return reply(404, {});
     }
     if (init.headers.Authorization !== 'Bearer tok') return reply(401, { errors: [{ message: 'bad token' }] });
@@ -59,7 +67,7 @@ const wl = (date, issueId, hours) => ({ tempoWorklogId: Math.random(), issue: { 
 const env = { TEMPO_API_TOKEN: 'tok' };
 const now = new Date(2026, 9, 23, 17); // Fri 2026-10-23, 17:00
 const lines = [];
-const deps = (api, extra = {}) => ({ fetch: api.fetch, env, now, noLogFile: true, out: m => lines.push(m), ...extra });
+const deps = (api, extra = {}) => ({ fetch: api.fetch, env, now, noLogFile: true, out: m => lines.push(m), lookupCategories: fakeCategories, ...extra });
 const posts = api => api.calls.filter(c => c.method === 'POST');
 
 (async () => {
@@ -138,9 +146,11 @@ const posts = api => api.calls.filter(c => c.method === 'POST');
   // 7. issue ids and accountId looked up in Jira when missing
   const lookupCfg = write('lookup.json', { ...baseCfg, authorAccountId: '', worklogs: baseCfg.worklogs.map(w => ({ ...w, issueId: null })) });
   api = fakeApi();
-  r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--config', lookupCfg], deps(api, { env: { ...env, JIRA_EMAIL: 'me@x', JIRA_API_TOKEN: 'j' } }));
+  r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--config', lookupCfg], deps(api, { lookupCategories: undefined, env: { ...env, JIRA_EMAIL: 'me@x', JIRA_API_TOKEN: 'j' } }));
   assert.strictEqual(r.exitCode, EXIT.OK, JSON.stringify(r.log.error));
   assert.deepStrictEqual(posts(api).map(c => c.body.issueId), [101, 202]);
+  assert.strictEqual(r.log.categoryChecked, true, 'category read through Jira REST');
+  assert.ok(api.calls.some(c => c.path === '/rest/api/3/issue/101' && c.query.fields === 'customfield_14184'));
   r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--config', lookupCfg], deps(fakeApi()));
   assert.strictEqual(r.exitCode, EXIT.CONFIG, 'missing ids without Jira creds = not configured');
   console.log('PASS  Jira lookup of issue ids / accountId');
@@ -194,7 +204,7 @@ const posts = api => api.calls.filter(c => c.method === 'POST');
   console.log('PASS  --recent shows only your own worklogs');
 
   // 10. leaveWorklog: holidays and leave days are topped up to 8h on the leave issue; skip/--skip days still get nothing
-  const leaveCfg = write('leavecfg.json', { ...baseCfg, leaveWorklog: { issueKey: 'HOL-9', issueId: 909, description: 'holiday' } });
+  const leaveCfg = write('leavecfg.json', { ...baseCfg, leaveWorklog: { issueKey: 'HOL-9', issueId: 909, description: 'holiday', productInvestmentCategory: 'Administrative' } });
   api = fakeApi([wl('2026-10-22', 909, 3)]);
   lines.length = 0;
   r = await run(['--from', '2026-10-19', '--to', '2026-10-23', '--config', leaveCfg, '--overrides', overrides, '--holidays', holidays, '--leave', leave], deps(api));
@@ -222,6 +232,42 @@ const posts = api => api.calls.filter(c => c.method === 'POST');
   assert.ok(lines.includes('TOTALS {"2026-10-19":8.25,"2026-10-21":1.5}'), lines.join('\n'));
   assert.strictEqual(r.log.result, 'totals');
   console.log('PASS  --totals prints hours per day, read-only');
+
+  // 12. Product Investment Category: checked before anything is posted
+  const catCfg = (cats, leaveCat) => write('cat.json', { ...baseCfg, worklogs: baseCfg.worklogs.map((w, i) => ({ ...w, productInvestmentCategory: cats[i] })),
+    leaveWorklog: { issueKey: 'HOL-9', issueId: 909, productInvestmentCategory: leaveCat || 'Administrative' } });
+  api = fakeApi();
+  r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--config', catCfg(['Innovation', 'Sustain'])], deps(api));
+  assert.strictEqual(r.exitCode, EXIT.ERROR);
+  assert.strictEqual(r.log.error.code, 'CATEGORY');
+  assert.match(r.log.error.message, /MNT-2: Product Investment Category is "Maintenance" in Jira, tempo.config.json expects "Sustain"/);
+  assert.strictEqual(posts(api).length, 0, 'wrong category -> nothing posted');
+  api = fakeApi();
+  r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--config', cfgFile], deps(api, { lookupCategories: async ids => ({ 101: { key: 'EXP-1', value: 'Innovation' }, 202: { key: 'MNT-2', value: '' } }) }));
+  assert.strictEqual(r.log.error.code, 'CATEGORY');
+  assert.match(r.log.error.message, /MNT-2: Product Investment Category is empty in Jira/);
+  assert.strictEqual(posts(api).length, 0, 'empty category -> nothing posted');
+  // case does not matter; a holiday-only range checks only the leave issue
+  api = fakeApi();
+  let asked = [];
+  r = await run(['--from', '2026-10-21', '--to', '2026-10-21', '--holidays', holidays, '--config', catCfg(['innovation', 'MAINTENANCE'], 'administrative')],
+    deps(api, { lookupCategories: async ids => { asked = ids; return fakeCategories(ids); } }));
+  assert.strictEqual(r.exitCode, EXIT.OK, JSON.stringify(r.log.error));
+  assert.deepStrictEqual(asked, [909]);
+  assert.deepStrictEqual(posts(api).map(c => c.body.issueId), [909]);
+  // cannot read the field at all -> warns and still files
+  api = fakeApi();
+  r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--config', cfgFile], deps(api, { lookupCategories: async () => null }));
+  assert.strictEqual(r.exitCode, EXIT.OK);
+  assert.strictEqual(r.log.categoryChecked, false);
+  assert.ok(r.log.warnings.some(w => /Product Investment Category not checked/.test(w)));
+  assert.strictEqual(posts(api).length, 2);
+  // dry run checks too (read-only)
+  r = await run(['--from', '2026-10-19', '--to', '2026-10-19', '--dry-run', '--config', catCfg(['Innovation', 'Sustain'])], deps(fakeApi()));
+  assert.strictEqual(r.log.error.code, 'CATEGORY');
+  assert.throws(() => validateConfig({ ...baseCfg, worklogs: [{ issueId: 1, hours: 8 }] }), /worklogs\[0\] needs productInvestmentCategory/);
+  assert.throws(() => validateConfig({ ...baseCfg, leaveWorklog: { issueId: 9 } }), /leaveWorklog needs productInvestmentCategory/);
+  console.log('PASS  Product Investment Category checked before posting');
 
   // 11. helpers
   assert.strictEqual(addTime('09:00:00', 2 * 3600 + 30 * 60), '11:30:00');

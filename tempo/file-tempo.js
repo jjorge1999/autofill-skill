@@ -16,15 +16,22 @@
  * at 8 h or more is left alone, and a day under 8 h gets only the missing hours, on the configured issues in
  * config order (each up to its configured share).
  *
+ * Product Investment Category: every configured issue (worklogs and leaveWorklog) names the category it must carry
+ * in `productInvestmentCategory`. Before anything is posted, each issue's Jira field (categoryFieldId, default
+ * customfield_14184) is read: an empty or different value stops the run with nothing posted. It is read through
+ * the Jira REST API when JIRA_EMAIL + JIRA_API_TOKEN are set, otherwise through the `twg` CLI; when neither can
+ * read it the run goes on with a warning.
+ *
  * Secrets are never in tempo.config.json or arguments:
  *   Tempo token                  TEMPO_API_TOKEN, else the file named by tokenFile (Tempo > Settings > API integration)
- *   JIRA_EMAIL + JIRA_API_TOKEN  optional; used only to look up issue ids for issueKey and your accountId
- *                                when tempo.config.json does not give them
+ *   JIRA_EMAIL + JIRA_API_TOKEN  optional; used to look up issue ids for issueKey and your accountId
+ *                                when tempo.config.json does not give them, and to read the category
  *
- * Exit codes: 0 ok, 1 error, 3 not configured (token / config).
+ * Exit codes: 0 ok, 1 error (also: wrong Product Investment Category), 3 not configured (token / config).
  */
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 
 const TEMPO_DIR = __dirname;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -83,6 +90,12 @@ function validateConfig(cfg) {
   }
   if (cfg.leaveWorklog && !String(cfg.leaveWorklog.issueKey || '').trim() && !cfg.leaveWorklog.issueId) {
     problems.push('leaveWorklog needs issueKey or issueId (or remove leaveWorklog to log nothing on leave days)');
+  }
+  list.forEach((w, i) => {
+    if (!String(w.productInvestmentCategory || '').trim()) problems.push(`worklogs[${i}] needs productInvestmentCategory (the issue's Product Investment Category, e.g. "Platform Modernization")`);
+  });
+  if (cfg.leaveWorklog && !String(cfg.leaveWorklog.productInvestmentCategory || '').trim()) {
+    problems.push('leaveWorklog needs productInvestmentCategory (e.g. "Administrative")');
   }
   const ids = list.map(w => String(w.issueId || w.issueKey || '').trim().toUpperCase()).filter(Boolean);
   if (new Set(ids).size !== ids.length) problems.push('worklogs lists the same issue twice; merge the entries');
@@ -210,6 +223,84 @@ async function resolveList(cfg, env, fetchImpl, step) {
     worklogs.push({ ...w, issueId: Number(issue.id) });
   }
   return { accountId, worklogs };
+}
+
+// ---------- Product Investment Category ----------
+const CATEGORY_FIELD = 'customfield_14184';
+function optionValue(v) { return v && typeof v === 'object' ? String(v.value || '').trim() : String(v || '').trim(); }
+
+/** {issueId: category label ('' when the field is empty)} through the Jira REST API. */
+async function categoriesFromJira(ids, field, cfg, env, fetchImpl) {
+  const jira = String(cfg.jiraBaseUrl || '').replace(/\/+$/, '');
+  if (!jira) throw new TempoError('CONFIG', 'jiraBaseUrl is needed to read the Product Investment Category');
+  const auth = 'Basic ' + Buffer.from(`${env.JIRA_EMAIL}:${env.JIRA_API_TOKEN}`).toString('base64');
+  const out = {};
+  for (const id of ids) {
+    const issue = await request(fetchImpl, 'GET', `${jira}/rest/api/3/issue/${id}?fields=${field}`, { auth });
+    out[id] = { key: issue.key, value: optionValue(issue.fields && issue.fields[field]) };
+  }
+  return out;
+}
+
+/** The same through the twg CLI (its own Atlassian sign-in, no secret here). Resolves null when twg cannot answer. */
+function categoriesFromTwg(ids, field, cfg, env) {
+  const site = cfg.twgSite || (/^https?:\/\/([^.]+)\.atlassian\.net/.exec(String(cfg.jiraBaseUrl || '')) || [])[1];
+  if (!site) return Promise.resolve(null);
+  const candidates = [cfg.twgPath, 'twg', env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs', 'twg', 'bin', 'twg.exe')].filter(Boolean);
+  const args = ['jira', 'workitem', 'query', '--jql', `id in (${ids.join(', ')})`, '--fields', field, '--site', site, '-o', 'json', '--mode', 'user'];
+  const tryOne = i => new Promise(resolve => {
+    if (i >= candidates.length) return resolve(null);
+    execFile(candidates[i], args, { timeout: 90000, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+      let data = null;
+      try { data = JSON.parse(stdout); } catch (e) { /* not JSON: try the next candidate */ }
+      const issues = data && data.data && data.data.issues;
+      if (!Array.isArray(issues)) return resolve(tryOne(i + 1));
+      const out = {};
+      for (const it of issues) {
+        const f = it.fields || it;
+        out[Number(it.id)] = { key: it.key, value: optionValue(f[field]) };
+      }
+      resolve(out);
+    });
+  });
+  return tryOne(0);
+}
+
+/**
+ * Every configured issue must carry its configured productInvestmentCategory in Jira. Throws CATEGORY (nothing is
+ * posted) on an empty or different value; warns and returns false when the field cannot be read at all.
+ */
+async function checkCategories(entries, cfg, env, fetchImpl, deps, step, warn) {
+  const field = cfg.categoryFieldId || CATEGORY_FIELD;
+  const ids = [...new Set(entries.map(w => w.issueId))];
+  let actual = null;
+  try {
+    if (deps.lookupCategories) actual = await deps.lookupCategories(ids, field);
+    else if (env.JIRA_EMAIL && env.JIRA_API_TOKEN) actual = await categoriesFromJira(ids, field, cfg, env, fetchImpl);
+    else actual = await categoriesFromTwg(ids, field, cfg, env);
+  } catch (e) {
+    warn(`Product Investment Category could not be read (${e.message}); filing without the check`);
+    return false;
+  }
+  if (!actual) {
+    warn('Product Investment Category not checked: set JIRA_EMAIL + JIRA_API_TOKEN, or sign in to the twg CLI');
+    return false;
+  }
+  const problems = [];
+  for (const w of entries) {
+    const want = String(w.productInvestmentCategory).trim();
+    const got = actual[w.issueId];
+    const name = (got && got.key) || w.issueKey || w.issueId;
+    if (!got) problems.push(`${name}: issue not found in Jira`);
+    else if (!got.value) problems.push(`${name}: Product Investment Category is empty in Jira (expected "${want}")`);
+    else if (got.value.toLowerCase() !== want.toLowerCase()) problems.push(`${name}: Product Investment Category is "${got.value}" in Jira, tempo.config.json expects "${want}"`);
+    else step(`${name}: Product Investment Category "${got.value}" OK`);
+  }
+  if (problems.length) {
+    throw new TempoError('CATEGORY', 'Product Investment Category check failed, nothing posted:\n  ' + problems.join('\n  ') +
+      '\n  Fix the field on the issue in Jira, or point tempo.config.json at an issue with the right category.');
+  }
+  return true;
 }
 
 async function fetchWorklogs(fetchImpl, base, auth, accountId, from, to) {
@@ -373,6 +464,9 @@ async function run(argv, deps = {}) {
     const ids = await resolveIds(cfg, env, fetchImpl, step);
     const accountId = ids.accountId;
     const leaveList = ids.leaveWorklog ? [{ ...ids.leaveWorklog, hours: cfg.dailyHours }] : [];
+    // only the issues this run would post to are checked
+    const targets = [...(work.some(d => d.kind === 'work') ? ids.worklogs : []), ...(work.some(d => d.kind === 'leave') ? leaveList : [])];
+    log.categoryChecked = await checkCategories(targets, cfg, env, fetchImpl, deps, step, warn);
     const existing = await fetchWorklogs(fetchImpl, base, auth, accountId, work[0].date, work[work.length - 1].date);
 
     const daily = Math.round(cfg.dailyHours * 3600);
@@ -440,7 +534,7 @@ async function run(argv, deps = {}) {
   }
 }
 
-module.exports = { run, parseArgs, classifyDays, planDay, validateConfig, addTime, EXIT };
+module.exports = { run, parseArgs, classifyDays, planDay, validateConfig, addTime, checkCategories, EXIT };
 
 if (require.main === module) {
   run(process.argv.slice(2)).then(r => {

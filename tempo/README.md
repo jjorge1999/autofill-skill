@@ -48,6 +48,20 @@ No browser is involved.
    A manual run does not know HCM leave unless you pass `--leave <file>` (the scheduled run does). Put any leave
    days in `hcm\overrides.json` first.
 
+## Product Investment Category
+
+Every issue in `worklogs` and `leaveWorklog` names the Product Investment Category it must carry in Jira
+(`customfield_14184`), e.g. `"productInvestmentCategory": "Platform Modernization"`; the config is refused without it.
+Before anything is posted (dry runs included), each issue the run would log to is read from Jira:
+
+- empty, or different from the config (case ignored) -> the run stops with exit 1 and nothing is posted;
+  fix the field on the issue in Jira, or point the config at an issue with the right category;
+- read through the Jira REST API when `JIRA_EMAIL` + `JIRA_API_TOKEN` are set, otherwise through the signed-in
+  `twg` CLI (`twgPath` / `twgSite` in the config override where it is found and which site it asks);
+- if neither can read it, the run goes on with a warning (`categoryChecked: false` in the run log).
+
+Current: MUA-19266 (work days) = Platform Modernization, ITT-1 (leave/holidays) = Administrative.
+
 ## Daily run
 
 `Invoke-AutoFile.ps1` (the 16:30 scheduled task) runs Tempo after HCM, for the days since the last Tempo run

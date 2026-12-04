@@ -16,7 +16,8 @@
           "key": "_TaskType_",
           "value": "bbf21c31-628b-4f8b-8231-89cda285050f"
         }
-      ]
+      ],
+      "productInvestmentCategory": "Platform Modernization"
     }
   ],
   "leaveWorklog": {
@@ -28,7 +29,8 @@
         "key": "_TaskType_",
         "value": "41c83260-48b5-43b7-8c5d-6073d760ec9e"
       }
-    ]
+    ],
+    "productInvestmentCategory": "Administrative"
   },
   "weekendDays": [
     0,
